@@ -35,9 +35,12 @@ UPLOADS_DIR = os.path.join(DATA_DIR, 'uploads')
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
-SERVER_CODE_VERSION = 'v3.17.1'
-STATS_SCHEMA_VERSION = 'v3.17.1'
+SERVER_CODE_VERSION = 'v3.17.2'
+STATS_SCHEMA_VERSION = 'v3.17.2'
 STATS_MIGRATION_LOCK = threading.Lock()
+INDEXING_LOCK = threading.Lock()
+UPLOAD_JOBS_LOCK = threading.Lock()
+UPLOAD_JOBS = {}
 SERVER_START_TIME = time.time()
 DEFAULT_DB_PATH = None
 ACTIVE_DB_PATH = None
@@ -55,6 +58,22 @@ upload_state = {
     'dbPath': None,
     'error': None
 }
+
+
+def _update_upload_job(job_id=None, **fields):
+    with UPLOAD_JOBS_LOCK:
+        if job_id:
+            job = UPLOAD_JOBS.get(job_id)
+            if job is None:
+                if len(UPLOAD_JOBS) >= 60:
+                    oldest_key = next(iter(UPLOAD_JOBS))
+                    UPLOAD_JOBS.pop(oldest_key, None)
+                job = dict(upload_state)
+                job['jobId'] = job_id
+                UPLOAD_JOBS[job_id] = job
+            job.update(fields)
+            job['updatedAt'] = time.time()
+        upload_state.update(fields)
 
 pcap_upload_state = {
     'status': 'idle',
@@ -2132,19 +2151,100 @@ def _migrate_legacy_sqlite_rows(cur):
     return repaired_count
 
 
+def _reconcile_orphan_rows(cur, loaded_files, client_name='Entrust Client'):
+    """Detects and reconciles untracked SQLite rows left behind by interrupted pre-v3.17.2 uploads."""
+    if not isinstance(loaded_files, list):
+        return False
+    _ensure_loaded_file_ranges(cur, loaded_files, fill_dates=False)
+    cur.execute('SELECT COUNT(1), COALESCE(MIN(line_num), 0), COALESCE(MAX(line_num), 0) FROM logs')
+    db_total, db_min, db_max = [int(x or 0) for x in (cur.fetchone() or (0, 0, 0))]
+    if db_total <= 0:
+        return False
+
+    tracked_total = sum(int(f.get('count', 0) or 0) for f in loaded_files if isinstance(f, dict))
+    if tracked_total >= db_total and len(loaded_files) > 0:
+        return False
+
+    max_tracked_end = max((int(f.get('endLine') or 0) for f in loaded_files if isinstance(f, dict)), default=0)
+    min_tracked_start = min(
+        (int(f.get('startLine') or 0) for f in loaded_files if isinstance(f, dict) and int(f.get('startLine') or 0) > 0),
+        default=0,
+    )
+
+    ranges_to_recover = []
+    if max_tracked_end > 0:
+        cur.execute('SELECT COUNT(1), MIN(line_num), MAX(line_num) FROM logs WHERE line_num > ?', (max_tracked_end,))
+        o_cnt, o_min, o_max = cur.fetchone() or (0, None, None)
+        if o_cnt and int(o_cnt) > 0 and o_min and o_max:
+            ranges_to_recover.append((int(o_cnt), int(o_min), int(o_max)))
+    else:
+        ranges_to_recover.append((db_total, db_min, db_max))
+
+    if min_tracked_start > 1:
+        cur.execute('SELECT COUNT(1), MIN(line_num), MAX(line_num) FROM logs WHERE line_num < ?', (min_tracked_start,))
+        h_cnt, h_min, h_max = cur.fetchone() or (0, None, None)
+        if h_cnt and int(h_cnt) > 0 and h_min and h_max:
+            ranges_to_recover.append((int(h_cnt), int(h_min), int(h_max)))
+
+    changed = False
+    for o_cnt, o_min, o_max in ranges_to_recover:
+        cur.execute(
+            "SELECT "
+            "COALESCE(SUM(CASE WHEN UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%' THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') "
+            "AND (UPPER(event_outcome) LIKE '%WARN%' OR UPPER(event_type) LIKE 'AUD%') THEN 1 ELSE 0 END), 0), "
+            "MIN(CASE WHEN event_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' THEN event_time END), "
+            "MAX(CASE WHEN event_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' THEN event_time END) "
+            "FROM logs WHERE line_num BETWEEN ? AND ?",
+            (o_min, o_max),
+        )
+        o_err, o_warn, first_ts, last_ts = cur.fetchone() or (0, 0, None, None)
+        d1 = first_ts[:10] if first_ts else ''
+        d2 = last_ts[:10] if last_ts else ''
+        date_span = (d1 if d1 == d2 else f"{d1} → {d2}") if d1 else ''
+        loaded_files.append({
+            'fileId': f"recovered_{o_min}_{o_max}",
+            'name': '(Registros recuperados — carga previa interrumpida)',
+            'size': 0,
+            'count': int(o_cnt),
+            'startLine': int(o_min),
+            'endLine': int(o_max),
+            'sampleCount': int(o_cnt),
+            'rawLinesRead': int(o_cnt),
+            'foldedStackLines': 0,
+            'realErrors': int(o_err or 0),
+            'realWarnings': int(o_warn or 0),
+            'firstTs': first_ts or '',
+            'lastTs': last_ts or '',
+            'dateSpan': date_span,
+            'nodeKey': 'srv_recovered_sqlite',
+            'nodeName': '🖥️ Registros Recuperados (SQLite)',
+            'serverTag': 'Registros Recuperados (SQLite)',
+            'client': client_name,
+            '_dateProbed': True,
+        })
+        changed = True
+    return changed
+
+
 def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
     """Recomputes 100% exact cached statistics across all surviving SQLite rows."""
-    cur.execute('SELECT COUNT(1) FROM logs')
-    total_all = int((cur.fetchone() or [0])[0] or 0)
-
-    cur.execute("SELECT COUNT(1) FROM logs WHERE UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%'")
-    errors_all = int((cur.fetchone() or [0])[0] or 0)
+    _reconcile_orphan_rows(cur, loaded_files, client_name=client_name)
 
     cur.execute(
-        "SELECT COUNT(1) FROM logs WHERE NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') "
-        "AND (UPPER(event_outcome) LIKE '%WARN%' OR UPPER(event_type) LIKE 'AUD%')"
+        "SELECT "
+        "COUNT(1), "
+        "COALESCE(SUM(CASE WHEN UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%' THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') "
+        "AND (UPPER(event_outcome) LIKE '%WARN%' OR UPPER(event_type) LIKE 'AUD%') THEN 1 ELSE 0 END), 0), "
+        "COALESCE(MAX(CASE WHEN LOWER(event_type) LIKE '%bulkidentityguard%' THEN 1 ELSE 0 END), 0) "
+        "FROM logs"
     )
-    warnings_all = int((cur.fetchone() or [0])[0] or 0)
+    row_agg = cur.fetchone() or (0, 0, 0, 0)
+    total_all = int(row_agg[0] or 0)
+    errors_all = int(row_agg[1] or 0)
+    warnings_all = int(row_agg[2] or 0)
+    is_idaas = bool(row_agg[3])
 
     exact_unique_users, exact_unique_codes, exact_unique_ips = compute_exact_sqlite_distinct_counts(cur)
 
@@ -2192,9 +2292,6 @@ def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
         for r in cur.fetchall() if r[0] and is_valid_user_candidate(r[0])
     ][:200]
 
-    cur.execute("SELECT 1 FROM logs WHERE LOWER(event_type) LIKE '%bulkidentityguard%' LIMIT 1")
-    is_idaas = cur.fetchone() is not None
-
     prev_raw_total = sum(int(f.get('rawLinesRead', f.get('count', 0)) or 0) for f in (loaded_files or []))
     prev_folded_total = sum(int(f.get('foldedStackLines', 0) or 0) for f in (loaded_files or []))
 
@@ -2222,455 +2319,526 @@ def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
     }
 
 
-def index_file_in_background(file_path, client_name='Entrust Client', append_mode=False, server_tag=''):
+def index_file_in_background(file_path, client_name='Entrust Client', append_mode=False, server_tag='', display_name=None, delete_source_after=False, job_id=None):
     global upload_state, ACTIVE_DB_PATH
     client_slug = get_client_slug(client_name)
     db_name = f"{client_slug}_audit.db"
     target_db = os.path.join(DATA_DIR, db_name)
+    actual_display_name = os.path.basename(display_name) if display_name else os.path.basename(file_path)
 
-    upload_state['clientName'] = client_name
-    upload_state['clientSlug'] = client_slug
-    upload_state['fileName'] = os.path.basename(file_path)
-    upload_state['status'] = 'indexing'
-    upload_state['progress'] = 0
-    upload_state['linesProcessed'] = 0
-    upload_state['totalErrors'] = 0
-    upload_state['error'] = None
+    _update_upload_job(
+        job_id,
+        clientName=client_name,
+        clientSlug=client_slug,
+        fileName=actual_display_name,
+        status='indexing',
+        progress=0,
+        linesProcessed=0,
+        totalErrors=0,
+        error=None,
+    )
+
+    conn = None
+    inserted_any = False
+    file_start_line = 1
 
     try:
-        if not append_mode:
-            purge_db_files(target_db)
+        with INDEXING_LOCK:
+            if not append_mode:
+                purge_db_files(target_db)
 
-        init_db(target_db)
+            init_db(target_db)
 
-        file_size = os.path.getsize(file_path)
-        upload_state['fileSize'] = file_size
+            file_size = os.path.getsize(file_path)
+            _update_upload_job(job_id, fileSize=file_size)
 
-        import collections
-        user_counts = collections.Counter()
-        ip_counts = collections.Counter()
-        code_counts = collections.Counter()
-        type_counts = collections.Counter()
-        hour_counts = collections.defaultdict(lambda: {'total': 0, 'errors': 0, 'warnings': 0, 'info': 0})
-        is_idaas = False
+            import collections
+            user_counts = collections.Counter()
+            ip_counts = collections.Counter()
+            code_counts = collections.Counter()
+            type_counts = collections.Counter()
+            hour_counts = collections.defaultdict(lambda: {'total': 0, 'errors': 0, 'warnings': 0, 'info': 0})
+            is_idaas = False
 
-        line_num = 0
-        file_start_line = 1
-        prev_total = 0
-        prev_errors = 0
-        prev_warnings = 0
-        existing_files = []
+            line_num = 0
+            file_start_line = 1
+            prev_total = 0
+            prev_errors = 0
+            prev_warnings = 0
+            prev_unique_ips = 0
+            prev_stats_valid = False
+            existing_files = []
 
-        if append_mode:
-            try:
-                conn_prev = sqlite3.connect(target_db, timeout=30.0)
-                cur_prev = conn_prev.cursor()
-                cur_prev.execute('PRAGMA busy_timeout = 30000;')
-                cur_prev.execute('SELECT COALESCE(MAX(line_num), 0) FROM logs')
-                line_num = int(cur_prev.fetchone()[0] or 0)
-                file_start_line = line_num + 1
-                cur_prev.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='server_stats'")
-                if cur_prev.fetchone():
-                    cur_prev.execute("SELECT value FROM server_stats WHERE key='stats_json'")
-                    row_prev = cur_prev.fetchone()
-                    if row_prev and row_prev[0]:
-                        existing_stats = json.loads(row_prev[0]) or {}
-                        prev_total = int(existing_stats.get('totalLogs', line_num) or 0)
-                        prev_errors = int(existing_stats.get('totalErrors', 0) or 0)
-                        prev_warnings = int(existing_stats.get('totalWarnings', 0) or 0)
-                        existing_files = list(existing_stats.get('loadedFiles') or [])
-                        if 'idaas' in str(existing_stats.get('detectedPlatform', '')).lower():
-                            is_idaas = True
-                        for item in (existing_stats.get('topUsers') or []):
-                            if item.get('user'):
-                                user_counts[item['user']] += int(item.get('count', 0) or 0)
-                        for item in (existing_stats.get('topIps') or []):
-                            if item.get('ip'):
-                                ip_counts[item['ip']] += int(item.get('count', 0) or 0)
-                        for item in (existing_stats.get('topCodes') or []):
-                            if item.get('code'):
-                                code_counts[item['code']] += int(item.get('count', 0) or 0)
-                        for item in (existing_stats.get('eventTypes') or []):
-                            if item.get('code'):
-                                type_counts[item['code']] += int(item.get('count', 0) or 0)
-                        for b in (existing_stats.get('timelineBuckets') or []):
-                            bk = b.get('bucket')
-                            if bk:
-                                b_tot = int(b.get('total', 0) or 0)
-                                b_err = int(b.get('errors', 0) or 0)
-                                b_warn = int(b.get('warnings', 0) or 0)
-                                b_info = int(b['info']) if 'info' in b and 'warnings' in b else max(0, b_tot - b_err - b_warn)
-                                hour_counts[bk]['total'] += b_tot
-                                hour_counts[bk]['errors'] += b_err
-                                hour_counts[bk]['warnings'] += b_warn
-                                hour_counts[bk]['info'] += b_info
-                conn_prev.close()
-            except Exception as merge_err:
-                print(f"Aviso leyendo stats previos para merge: {merge_err}")
+            if append_mode:
+                try:
+                    conn_prev = sqlite3.connect(target_db, timeout=30.0)
+                    cur_prev = conn_prev.cursor()
+                    cur_prev.execute('PRAGMA busy_timeout = 30000;')
+                    cur_prev.execute('SELECT COALESCE(MAX(line_num), 0) FROM logs')
+                    line_num = int(cur_prev.fetchone()[0] or 0)
+                    file_start_line = line_num + 1
+                    cur_prev.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='server_stats'")
+                    if cur_prev.fetchone():
+                        cur_prev.execute("SELECT value FROM server_stats WHERE key='stats_json'")
+                        row_prev = cur_prev.fetchone()
+                        if row_prev and row_prev[0]:
+                            existing_stats = json.loads(row_prev[0]) or {}
+                            prev_total = int(existing_stats.get('totalLogs', line_num) or 0)
+                            prev_errors = int(existing_stats.get('totalErrors', 0) or 0)
+                            prev_warnings = int(existing_stats.get('totalWarnings', 0) or 0)
+                            prev_unique_ips = int(existing_stats.get('totalUniqueIps', 0) or 0)
+                            existing_files = list(existing_stats.get('loadedFiles') or [])
+                            prev_stats_valid = (
+                                existing_stats.get('statsSchemaVersion') == STATS_SCHEMA_VERSION
+                                and isinstance(existing_stats.get('loadedFiles'), list)
+                                and prev_total == line_num
+                            )
+                            if 'idaas' in str(existing_stats.get('detectedPlatform', '')).lower():
+                                is_idaas = True
+                            for item in (existing_stats.get('topUsers') or []):
+                                if item.get('user'):
+                                    user_counts[item['user']] += int(item.get('count', 0) or 0)
+                            for item in (existing_stats.get('topIps') or []):
+                                if item.get('ip'):
+                                    ip_counts[item['ip']] += int(item.get('count', 0) or 0)
+                            for item in (existing_stats.get('topCodes') or []):
+                                if item.get('code'):
+                                    code_counts[item['code']] += int(item.get('count', 0) or 0)
+                            for item in (existing_stats.get('eventTypes') or []):
+                                if item.get('code'):
+                                    type_counts[item['code']] += int(item.get('count', 0) or 0)
+                            for b in (existing_stats.get('timelineBuckets') or []):
+                                bk = b.get('bucket')
+                                if bk:
+                                    b_tot = int(b.get('total', 0) or 0)
+                                    b_err = int(b.get('errors', 0) or 0)
+                                    b_warn = int(b.get('warnings', 0) or 0)
+                                    b_info = int(b['info']) if 'info' in b and 'warnings' in b else max(0, b_tot - b_err - b_warn)
+                                    hour_counts[bk]['total'] += b_tot
+                                    hour_counts[bk]['errors'] += b_err
+                                    hour_counts[bk]['warnings'] += b_warn
+                                    hour_counts[bk]['info'] += b_info
+                    conn_prev.close()
+                except Exception as merge_err:
+                    print(f"Aviso leyendo stats previos para merge: {merge_err}")
 
-        conn = sqlite3.connect(target_db, timeout=30.0)
-        cur = conn.cursor()
-        cur.execute('PRAGMA busy_timeout = 30000;')
-        cur.execute('PRAGMA synchronous = OFF;')
-        cur.execute('PRAGMA journal_mode = WAL;')
+            conn = sqlite3.connect(target_db, timeout=30.0)
+            cur = conn.cursor()
+            cur.execute('PRAGMA busy_timeout = 30000;')
+            cur.execute('PRAGMA synchronous = OFF;')
+            cur.execute('PRAGMA journal_mode = WAL;')
 
-        batch = []
-        batch_size = 25000
-        file_lines = 0
-        file_errors = 0
-        file_warnings = 0
-        raw_lines_read = 0
-        folded_stack_lines = 0
-        bytes_est = 0
-        last_seen_ts = ''
-        file_min_ts = ''
-        file_max_ts = ''
-        pending = None
-
-        def flush_pending():
-            nonlocal batch, file_lines, file_errors, file_warnings, pending, file_min_ts, file_max_ts
-            if pending is None:
-                return
-
-            msg_out = pending['message'] or ''
-            raw_out = pending['raw'] or ''
-            etype = pending['event_type']
-            outcome = pending['outcome']
-            ip = pending['ip']
-
-            if pending['stack_frames'] > 0 or pending['causes']:
-                combined_txt = msg_out + ' ' + ' '.join(pending['causes'])
-                new_etype, new_out, new_ip = classify_tomcat_java_event(
-                    combined_txt, pending['base_level'], has_stack=True
-                )
-                ora_cause = _ORA_CODE_RE.search(' '.join(pending['causes']))
-                ent_cause = extract_entrust_numeric_code(' '.join(pending['causes']))
-
-                if pending['locked_code']:
-                    # Preserve explicit 5xxxxx / AUDxxx in header unless cause brings a more specific ORA-xxxxx
-                    if ora_cause:
-                        etype = ora_cause.group(1).upper()
-                        outcome = 'FAIL'
-                        ip = 'database'
-                else:
-                    etype = new_etype
-                    outcome = new_out
-                    if new_ip:
-                        ip = new_ip
-                    if ent_cause and not is_entrust_numeric_code(etype) and not ora_cause:
-                        etype = ent_cause
-                        outcome = 'FAIL'
-
-                parts_extra = []
-                if pending['causes']:
-                    deepest = re.sub(r'^Caused by:\s*', '', pending['causes'][-1], flags=re.I).strip()
-                    parts_extra.append(f"Root Cause: {deepest}")
-                if pending['entrust_frame']:
-                    parts_extra.append(f"Frame: {pending['entrust_frame']}")
-                if parts_extra:
-                    extra_str = ' | ' + ' | '.join(parts_extra)
-                    if len(msg_out) + len(extra_str) > 600:
-                        keep_len = max(180, 596 - len(extra_str))
-                        msg_out = msg_out[:keep_len].rstrip() + '…' + extra_str
-                    else:
-                        msg_out = msg_out + extra_str
-                msg_out = msg_out[:600]
-
-                if pending['stack_frames'] > 0:
-                    suffix = f"\n[+{pending['stack_frames']} stack frames]"
-                    raw_out = raw_out[:max(200, 1800 - len(suffix))] + suffix
-                raw_out = raw_out[:1800]
-
-            parsed_row = (
-                pending['line_num'],
-                pending['event_time'],
-                pending['user'],
-                etype,
-                outcome,
-                msg_out,
-                ip,
-                raw_out
-            )
+            batch = []
+            batch_size = 25000
+            file_lines = 0
+            file_errors = 0
+            file_warnings = 0
+            raw_lines_read = 0
+            folded_stack_lines = 0
+            bytes_est = 0
+            last_seen_ts = ''
+            file_min_ts = ''
+            file_max_ts = ''
             pending = None
 
-            file_lines += 1
-            out_u = str(outcome or '').upper()
-            etype_u = str(etype or '').upper()
-            is_err = 'FAIL' in out_u or 'ERR' in out_u
-            is_warn = (not is_err) and ('WARN' in out_u or etype_u.startswith('AUD'))
-            if is_err:
-                file_errors += 1
-            elif is_warn:
-                file_warnings += 1
+            def flush_pending():
+                nonlocal batch, file_lines, file_errors, file_warnings, pending, file_min_ts, file_max_ts
+                nonlocal is_idaas, inserted_any
+                if pending is None:
+                    return
 
-            user = parsed_row[2]
-            if user and user not in ['unknown', 'system', '']:
-                user_counts[user] += 1
+                msg_out = pending['message'] or ''
+                raw_out = pending['raw'] or ''
+                etype = pending['event_type']
+                outcome = pending['outcome']
+                ip = pending['ip']
 
-            if ip and ip not in ['local', '127.0.0.1', '']:
-                ip_counts[ip] += 1
+                if pending['stack_frames'] > 0 or pending['causes']:
+                    combined_txt = msg_out + ' ' + ' '.join(pending['causes'])
+                    new_etype, new_out, new_ip = classify_tomcat_java_event(
+                        combined_txt, pending['base_level'], has_stack=True
+                    )
+                    ora_cause = _ORA_CODE_RE.search(' '.join(pending['causes']))
+                    ent_cause = extract_entrust_numeric_code(' '.join(pending['causes']))
 
-            if etype:
-                type_counts[etype] += 1
-                code_counts[etype] += 1
-                if 'bulkidentityguard' in etype.lower():
-                    is_idaas = True
+                    if pending['locked_code']:
+                        if ora_cause:
+                            etype = ora_cause.group(1).upper()
+                            outcome = 'FAIL'
+                            ip = 'database'
+                    else:
+                        etype = new_etype
+                        outcome = new_out
+                        if new_ip:
+                            ip = new_ip
+                        if ent_cause and not is_entrust_numeric_code(etype) and not ora_cause:
+                            etype = ent_cause
+                            outcome = 'FAIL'
 
-            t_str = parsed_row[1]
-            if t_str and len(t_str) >= 13 and re.match(r'^\d{4}-\d{2}-\d{2}', t_str):
-                if not file_min_ts or t_str < file_min_ts:
-                    file_min_ts = t_str
-                if not file_max_ts or t_str > file_max_ts:
-                    file_max_ts = t_str
-                h_bucket = t_str[:13]
-                hour_counts[h_bucket]['total'] += 1
+                    parts_extra = []
+                    if pending['causes']:
+                        deepest = re.sub(r'^Caused by:\s*', '', pending['causes'][-1], flags=re.I).strip()
+                        parts_extra.append(f"Root Cause: {deepest}")
+                    if pending['entrust_frame']:
+                        parts_extra.append(f"Frame: {pending['entrust_frame']}")
+                    if parts_extra:
+                        extra_str = ' | ' + ' | '.join(parts_extra)
+                        if len(msg_out) + len(extra_str) > 600:
+                            keep_len = max(180, 596 - len(extra_str))
+                            msg_out = msg_out[:keep_len].rstrip() + '…' + extra_str
+                        else:
+                            msg_out = msg_out + extra_str
+                    msg_out = msg_out[:600]
+
+                    if pending['stack_frames'] > 0:
+                        suffix = f"\n[+{pending['stack_frames']} stack frames]"
+                        raw_out = raw_out[:max(200, 1800 - len(suffix))] + suffix
+                    raw_out = raw_out[:1800]
+
+                parsed_row = (
+                    pending['line_num'],
+                    pending['event_time'],
+                    pending['user'],
+                    etype,
+                    outcome,
+                    msg_out,
+                    ip,
+                    raw_out
+                )
+                pending = None
+
+                file_lines += 1
+                out_u = str(outcome or '').upper()
+                etype_u = str(etype or '').upper()
+                is_err = 'FAIL' in out_u or 'ERR' in out_u
+                is_warn = (not is_err) and ('WARN' in out_u or etype_u.startswith('AUD'))
                 if is_err:
-                    hour_counts[h_bucket]['errors'] += 1
+                    file_errors += 1
                 elif is_warn:
-                    hour_counts[h_bucket]['warnings'] += 1
-                else:
-                    hour_counts[h_bucket]['info'] += 1
+                    file_warnings += 1
 
-            batch.append(parsed_row)
+                user = parsed_row[2]
+                if user and user not in ['unknown', 'system', '']:
+                    user_counts[user] += 1
 
-            if len(batch) >= batch_size:
-                cur.executemany('INSERT OR REPLACE INTO logs VALUES (?,?,?,?,?,?,?,?)', batch)
-                conn.commit()
-                batch = []
-                upload_state['linesProcessed'] = prev_total + file_lines
-                upload_state['totalErrors'] = prev_errors + file_errors
-                upload_state['progress'] = min(99, int((bytes_est / max(1, file_size)) * 100))
+                if ip and ip not in ['local', '127.0.0.1', '']:
+                    ip_counts[ip] += 1
 
-        for raw_line in stream_lines_from_archive_or_file(file_path):
-            raw_no_nl = raw_line.rstrip('\r\n')
-            line_str = raw_no_nl.strip()
-            if not line_str:
-                continue
-            raw_lines_read += 1
-            bytes_est += len(raw_line)
+                if etype:
+                    type_counts[etype] += 1
+                    code_counts[etype] += 1
+                    if 'bulkidentityguard' in etype.lower():
+                        is_idaas = True
 
-            if pending is not None and not pending['locked_code']:
-                m_ent_cont = _ENTRUST_CONT_CODE_RE.match(line_str)
-                if m_ent_cont:
-                    c_ent = m_ent_cont.group(1)
-                    pending['event_type'] = c_ent
-                    pending['outcome'] = 'FAIL'
-                    pending['base_level'] = 'ERROR'
-                    pending['locked_code'] = True
-                    pending['message'] = (f"{pending['message']} — {line_str}" if pending['message'] else line_str)[:600]
-                    if len(pending['raw']) < 1600:
-                        pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
-                    if pending['user'] in ('system', 'unknown', ''):
-                        u_cont = extract_valid_user(line_str, line_str)
-                        if u_cont not in ('system', 'unknown', ''):
-                            pending['user'] = u_cont
-                    if pending['ip'] in ('local', ''):
-                        ip_cont = extract_non_version_ip(line_str)
-                        if ip_cont != 'local':
-                            pending['ip'] = ip_cont
-                    folded_stack_lines += 1
+                t_str = parsed_row[1]
+                if t_str and len(t_str) >= 13 and re.match(r'^\d{4}-\d{2}-\d{2}', t_str):
+                    if not file_min_ts or t_str < file_min_ts:
+                        file_min_ts = t_str
+                    if not file_max_ts or t_str > file_max_ts:
+                        file_max_ts = t_str
+                    h_bucket = t_str[:13]
+                    hour_counts[h_bucket]['total'] += 1
+                    if is_err:
+                        hour_counts[h_bucket]['errors'] += 1
+                    elif is_warn:
+                        hour_counts[h_bucket]['warnings'] += 1
+                    else:
+                        hour_counts[h_bucket]['info'] += 1
+
+                batch.append(parsed_row)
+
+                if len(batch) >= batch_size:
+                    inserted_any = True
+                    cur.executemany('INSERT OR REPLACE INTO logs VALUES (?,?,?,?,?,?,?,?)', batch)
+                    conn.commit()
+                    batch = []
+                    _update_upload_job(
+                        job_id,
+                        linesProcessed=prev_total + file_lines,
+                        totalErrors=prev_errors + file_errors,
+                        progress=min(99, int((bytes_est / max(1, file_size)) * 100)),
+                    )
+
+            for raw_line in stream_lines_from_archive_or_file(file_path):
+                raw_no_nl = raw_line.rstrip('\r\n')
+                line_str = raw_no_nl.strip()
+                if not line_str:
                     continue
+                raw_lines_read += 1
+                bytes_est += len(raw_line)
 
-                m_aud_cont = _ENTRUST_CONT_AUD_RE.match(line_str)
-                if m_aud_cont:
-                    aud_code = m_aud_cont.group(1).upper()
-                    pending['event_type'] = aud_code
-                    pending['locked_code'] = True
-                    if aud_code in _ENTRUST_BRACKET_FAIL_AUDS:
+                if pending is not None and not pending['locked_code']:
+                    m_ent_cont = _ENTRUST_CONT_CODE_RE.match(line_str)
+                    if m_ent_cont:
+                        c_ent = m_ent_cont.group(1)
+                        pending['event_type'] = c_ent
                         pending['outcome'] = 'FAIL'
                         pending['base_level'] = 'ERROR'
-                    elif aud_code in _AUD_WARN_SET and pending['outcome'] != 'FAIL':
-                        pending['outcome'] = 'WARN'
-                        pending['base_level'] = 'WARN'
-                    pending['message'] = (f"{pending['message']} — {line_str}" if pending['message'] else line_str)[:600]
+                        pending['locked_code'] = True
+                        pending['message'] = (f"{pending['message']} — {line_str}" if pending['message'] else line_str)[:600]
+                        if len(pending['raw']) < 1600:
+                            pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
+                        if pending['user'] in ('system', 'unknown', ''):
+                            u_cont = extract_valid_user(line_str, line_str)
+                            if u_cont not in ('system', 'unknown', ''):
+                                pending['user'] = u_cont
+                        if pending['ip'] in ('local', ''):
+                            ip_cont = extract_non_version_ip(line_str)
+                            if ip_cont != 'local':
+                                pending['ip'] = ip_cont
+                        folded_stack_lines += 1
+                        continue
+
+                    m_aud_cont = _ENTRUST_CONT_AUD_RE.match(line_str)
+                    if m_aud_cont:
+                        aud_code = m_aud_cont.group(1).upper()
+                        pending['event_type'] = aud_code
+                        pending['locked_code'] = True
+                        if aud_code in _ENTRUST_BRACKET_FAIL_AUDS:
+                            pending['outcome'] = 'FAIL'
+                            pending['base_level'] = 'ERROR'
+                        elif aud_code in _AUD_WARN_SET and pending['outcome'] != 'FAIL':
+                            pending['outcome'] = 'WARN'
+                            pending['base_level'] = 'WARN'
+                        pending['message'] = (f"{pending['message']} — {line_str}" if pending['message'] else line_str)[:600]
+                        if len(pending['raw']) < 1600:
+                            pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
+                        if pending['user'] in ('system', 'unknown', ''):
+                            u_cont = extract_valid_user(line_str, line_str)
+                            if u_cont not in ('system', 'unknown', ''):
+                                pending['user'] = u_cont
+                        if pending['ip'] in ('local', ''):
+                            ip_cont = extract_non_version_ip(line_str)
+                            if ip_cont != 'local':
+                                pending['ip'] = ip_cont
+                        folded_stack_lines += 1
+                        continue
+
+                if pending is not None and _ENTRUST_CONT_REF_RE.match(line_str):
+                    pending['message'] = f"{pending['message']} {line_str}".strip()[:600]
                     if len(pending['raw']) < 1600:
                         pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
-                    if pending['user'] in ('system', 'unknown', ''):
-                        u_cont = extract_valid_user(line_str, line_str)
-                        if u_cont not in ('system', 'unknown', ''):
-                            pending['user'] = u_cont
-                    if pending['ip'] in ('local', ''):
-                        ip_cont = extract_non_version_ip(line_str)
-                        if ip_cont != 'local':
-                            pending['ip'] = ip_cont
                     folded_stack_lines += 1
                     continue
 
-            if pending is not None and _ENTRUST_CONT_REF_RE.match(line_str):
-                pending['message'] = f"{pending['message']} {line_str}".strip()[:600]
-                if len(pending['raw']) < 1600:
-                    pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
-                folded_stack_lines += 1
-                continue
+                if pending is not None and pending['is_tomcat_simple_hdr']:
+                    lvl_pair = is_tomcat_simple_level_line(raw_no_nl)
+                    if lvl_pair:
+                        lvl, lvl_msg = lvl_pair
+                        pending['base_level'] = lvl
+                        pending['is_tomcat_simple_hdr'] = False
+                        merged_msg = f"{pending['message']} — {lvl}: {lvl_msg}".strip()
+                        pending['message'] = merged_msg[:600]
+                        if len(pending['raw']) < 1600:
+                            pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
+                        if not pending['locked_code']:
+                            ev_t, ev_o, ev_ip = classify_tomcat_java_event(merged_msg, lvl)
+                            pending['event_type'] = ev_t
+                            pending['outcome'] = ev_o
+                            pending['locked_code'] = is_entrust_numeric_code(ev_t) or ev_t.startswith('AUD') or ev_t.startswith('ORA-')
+                            if ev_ip:
+                                pending['ip'] = ev_ip
+                        folded_stack_lines += 1
+                        continue
 
-            if pending is not None and pending['is_tomcat_simple_hdr']:
-                lvl_pair = is_tomcat_simple_level_line(raw_no_nl)
-                if lvl_pair:
-                    lvl, lvl_msg = lvl_pair
-                    pending['base_level'] = lvl
-                    pending['is_tomcat_simple_hdr'] = False
-                    merged_msg = f"{pending['message']} — {lvl}: {lvl_msg}".strip()
-                    pending['message'] = merged_msg[:600]
-                    if len(pending['raw']) < 1600:
-                        pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
-                    if not pending['locked_code']:
-                        ev_t, ev_o, ev_ip = classify_tomcat_java_event(merged_msg, lvl)
-                        pending['event_type'] = ev_t
-                        pending['outcome'] = ev_o
-                        pending['locked_code'] = is_entrust_numeric_code(ev_t) or ev_t.startswith('AUD') or ev_t.startswith('ORA-')
-                        if ev_ip:
-                            pending['ip'] = ev_ip
+                if pending is not None and is_java_stack_continuation(raw_no_nl):
                     folded_stack_lines += 1
+                    pending['stack_frames'] += 1
+                    if (
+                        line_str.startswith('Caused by:')
+                        or line_str.startswith('Suppressed:')
+                        or re.match(r'^(?:java|javax|jakarta|oracle|org\.apache|com\.entrust)\.[A-Za-z0-9_.$]*(?:Exception|Error|Throwable)\b', line_str)
+                        or bool(extract_entrust_numeric_code(line_str))
+                        or bool(_ORA_CODE_RE.search(line_str))
+                        or bool(_AUD_CODE_RE.search(line_str))
+                    ):
+                        if len(pending['causes']) < 10:
+                            pending['causes'].append(line_str[:220])
+                    if not pending['entrust_frame'] and 'com.entrust.' in line_str:
+                        pending['entrust_frame'] = line_str.lstrip('at ').strip()[:140]
+                    if len(pending['raw']) < 1550:
+                        pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
                     continue
 
-            if pending is not None and is_java_stack_continuation(raw_no_nl):
-                folded_stack_lines += 1
-                pending['stack_frames'] += 1
-                if (
-                    line_str.startswith('Caused by:')
-                    or line_str.startswith('Suppressed:')
-                    or re.match(r'^(?:java|javax|jakarta|oracle|org\.apache|com\.entrust)\.[A-Za-z0-9_.$]*(?:Exception|Error|Throwable)\b', line_str)
-                    or bool(extract_entrust_numeric_code(line_str))
-                    or bool(_ORA_CODE_RE.search(line_str))
-                    or bool(_AUD_CODE_RE.search(line_str))
-                ):
-                    if len(pending['causes']) < 10:
-                        pending['causes'].append(line_str[:220])
-                if not pending['entrust_frame'] and 'com.entrust.' in line_str:
-                    pending['entrust_frame'] = line_str.lstrip('at ').strip()[:140]
-                if len(pending['raw']) < 1550:
-                    pending['raw'] = (pending['raw'] + '\n' + line_str)[:1600]
-                continue
+                flush_pending()
+
+                line_num += 1
+                parsed, meta = parse_line_meta_for_db(line_str, line_num, last_seen_ts=last_seen_ts)
+                if parsed:
+                    if meta.get('has_explicit_ts') and parsed[1]:
+                        last_seen_ts = parsed[1]
+                    pending = {
+                        'line_num': parsed[0],
+                        'event_time': parsed[1],
+                        'user': parsed[2],
+                        'event_type': parsed[3],
+                        'outcome': parsed[4],
+                        'message': parsed[5],
+                        'ip': parsed[6],
+                        'raw': parsed[7],
+                        'base_level': meta.get('base_level', 'INFO'),
+                        'is_tomcat_simple_hdr': meta.get('is_tomcat_simple_hdr', False),
+                        'is_tomcat': meta.get('is_tomcat', False),
+                        'locked_code': meta.get('locked_code', False),
+                        'stack_frames': 0,
+                        'causes': [],
+                        'entrust_frame': ''
+                    }
 
             flush_pending()
 
-            line_num += 1
-            parsed, meta = parse_line_meta_for_db(line_str, line_num, last_seen_ts=last_seen_ts)
-            if parsed:
-                if meta.get('has_explicit_ts') and parsed[1]:
-                    last_seen_ts = parsed[1]
-                pending = {
-                    'line_num': parsed[0],
-                    'event_time': parsed[1],
-                    'user': parsed[2],
-                    'event_type': parsed[3],
-                    'outcome': parsed[4],
-                    'message': parsed[5],
-                    'ip': parsed[6],
-                    'raw': parsed[7],
-                    'base_level': meta.get('base_level', 'INFO'),
-                    'is_tomcat_simple_hdr': meta.get('is_tomcat_simple_hdr', False),
-                    'is_tomcat': meta.get('is_tomcat', False),
-                    'locked_code': meta.get('locked_code', False),
-                    'stack_frames': 0,
-                    'causes': [],
-                    'entrust_frame': ''
-                }
+            if batch:
+                inserted_any = True
+                cur.executemany('INSERT OR REPLACE INTO logs VALUES (?,?,?,?,?,?,?,?)', batch)
+                conn.commit()
+                batch = []
 
-        flush_pending()
+            total_all = prev_total + file_lines
+            errors_all = prev_errors + file_errors
+            warnings_all = prev_warnings + file_warnings
 
-        if batch:
-            cur.executemany('INSERT OR REPLACE INTO logs VALUES (?,?,?,?,?,?,?,?)', batch)
-            conn.commit()
+            clean_tag = (server_tag or '').strip() or 'Servidor Core SQLite'
+            clean_tag_plain = re.sub(r'^[^\w\.\-]+', '', clean_tag).strip() or clean_tag
+            node_key = 'srv_' + re.sub(r'[^a-z0-9]+', '_', clean_tag_plain.lower()).strip('_')
+            node_name = clean_tag if clean_tag.startswith('🖥️') else f'🖥️ {clean_tag_plain}'
 
-        total_all = prev_total + file_lines
-        errors_all = prev_errors + file_errors
-        warnings_all = prev_warnings + file_warnings
+            date_span = ''
+            if file_min_ts and file_max_ts:
+                d1 = file_min_ts[:10]
+                d2 = file_max_ts[:10]
+                date_span = d1 if d1 == d2 else f"{d1} → {d2}"
 
-        clean_tag = (server_tag or '').strip() or 'Servidor Core SQLite'
-        clean_tag_plain = re.sub(r'^[^\w\.\-]+', '', clean_tag).strip() or clean_tag
-        node_key = 'srv_' + re.sub(r'[^a-z0-9]+', '_', clean_tag_plain.lower()).strip('_')
-        node_name = clean_tag if clean_tag.startswith('🖥️') else f'🖥️ {clean_tag_plain}'
-
-        date_span = ''
-        if file_min_ts and file_max_ts:
-            d1 = file_min_ts[:10]
-            d2 = file_max_ts[:10]
-            date_span = d1 if d1 == d2 else f"{d1} → {d2}"
-
-        file_entry = {
-            'fileId': f"{int(time.time() * 1000)}_{len(existing_files) + 1}",
-            'name': os.path.basename(file_path),
-            'size': file_size,
-            'count': file_lines,
-            'startLine': file_start_line,
-            'endLine': line_num if file_lines > 0 else (file_start_line - 1),
-            'sampleCount': file_lines,
-            'rawLinesRead': raw_lines_read,
-            'foldedStackLines': folded_stack_lines,
-            'realErrors': file_errors,
-            'realWarnings': file_warnings,
-            'firstTs': file_min_ts,
-            'lastTs': file_max_ts,
-            'dateSpan': date_span,
-            'nodeKey': node_key,
-            'nodeName': node_name,
-            'serverTag': clean_tag_plain,
-            'client': client_name
-        }
-        if existing_files:
-            _ensure_loaded_file_ranges(cur, existing_files, fill_dates=False)
-        loaded_files = list(existing_files) + [file_entry]
-
-        if append_mode:
-            stats_obj = recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files)
-            total_all = stats_obj['totalLogs']
-            errors_all = stats_obj['totalErrors']
-        else:
-            exact_unique_users, exact_unique_codes, exact_unique_ips = compute_exact_sqlite_distinct_counts(cur)
-            prev_raw_total = sum(int(f.get('rawLinesRead', f.get('count', 0)) or 0) for f in loaded_files)
-            prev_folded_total = sum(int(f.get('foldedStackLines', 0) or 0) for f in loaded_files)
-            event_types_list = [{'code': k, 'count': v} for k, v in type_counts.most_common(1000)]
-            top_codes_list = [{'code': k, 'count': v} for k, v in code_counts.most_common(1000)]
-            top_users_list = [
-                {'user': k, 'count': v}
-                for k, v in user_counts.most_common(300) if is_valid_user_candidate(k)
-            ][:200]
-            top_ips_list = [{'ip': k, 'count': v} for k, v in ip_counts.most_common(150)]
-            timeline_buckets_list = [
-                {'bucket': k, 'total': v['total'], 'errors': v['errors'], 'warnings': v['warnings'], 'info': v['info']}
-                for k, v in sorted(hour_counts.items())[:2000]
-            ]
-            stats_obj = {
-                'status': 'ready',
-                'statsSchemaVersion': STATS_SCHEMA_VERSION,
-                'totalLogs': total_all,
-                'rawLinesRead': prev_raw_total or raw_lines_read,
-                'foldedStackLines': prev_folded_total,
-                'totalErrors': errors_all,
-                'totalWarnings': warnings_all,
-                'totalSuccess': max(0, total_all - errors_all),
-                'totalUniqueCodes': exact_unique_codes or len(code_counts),
-                'totalUniqueUsers': exact_unique_users,
-                'totalUniqueIps': exact_unique_ips or len(ip_counts),
-                'eventTypes': event_types_list,
-                'topCodes': top_codes_list,
-                'topUsers': top_users_list,
-                'topIps': top_ips_list,
-                'timelineBuckets': timeline_buckets_list,
-                'detectedPlatform': 'Entrust IDaaS Cloud' if is_idaas else 'Entrust IdentityGuard OnPremise',
-                'activeDb': os.path.basename(target_db),
-                'client': client_name,
-                'loadedFiles': loaded_files
+            file_entry = {
+                'fileId': f"{int(time.time() * 1000)}_{len(existing_files) + 1}",
+                'name': actual_display_name,
+                'size': file_size,
+                'count': file_lines,
+                'startLine': file_start_line,
+                'endLine': line_num if file_lines > 0 else (file_start_line - 1),
+                'sampleCount': file_lines,
+                'rawLinesRead': raw_lines_read,
+                'foldedStackLines': folded_stack_lines,
+                'realErrors': file_errors,
+                'realWarnings': file_warnings,
+                'firstTs': file_min_ts,
+                'lastTs': file_max_ts,
+                'dateSpan': date_span,
+                'nodeKey': node_key,
+                'nodeName': node_name,
+                'serverTag': clean_tag_plain,
+                'client': client_name
             }
-        cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
-        cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-        cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7')")
-        conn.commit()
-        conn.close()
+            if existing_files:
+                _ensure_loaded_file_ranges(cur, existing_files, fill_dates=False)
+            loaded_files = list(existing_files) + [file_entry]
 
-        ACTIVE_DB_PATH = target_db
-        save_active_session(target_db, client_name)
-        upload_state['dbPath'] = target_db
-        upload_state['status'] = 'ready'
-        upload_state['progress'] = 100
-        upload_state['linesProcessed'] = total_all
-        upload_state['totalErrors'] = errors_all
-        print(f"Indexación completada: {total_all:,} registros ({file_lines:,} en archivo, {folded_stack_lines:,} líneas trace plegadas), {errors_all:,} errores en {target_db}")
+            if append_mode and not prev_stats_valid:
+                stats_obj = recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files)
+                total_all = stats_obj['totalLogs']
+                errors_all = stats_obj['totalErrors']
+                warnings_all = stats_obj['totalWarnings']
+            else:
+                # O(1) incremental stats using covering index scans (idx_user & idx_type) — avoids quadratic full-table scans on N files
+                cur.execute(
+                    "SELECT DISTINCT subject_name FROM logs "
+                    "WHERE subject_name IS NOT NULL AND subject_name != '' AND subject_name != 'system' AND subject_name != 'unknown'"
+                )
+                exact_unique_users = sum(1 for (u,) in cur.fetchall() if is_valid_user_candidate(u))
+                cur.execute("SELECT COUNT(DISTINCT event_type) FROM logs WHERE event_type IS NOT NULL AND event_type != ''")
+                exact_unique_codes = int((cur.fetchone() or [0])[0] or 0)
+                exact_unique_ips = max(prev_unique_ips, len(ip_counts))
+
+                prev_raw_total = sum(int(f.get('rawLinesRead', f.get('count', 0)) or 0) for f in loaded_files)
+                prev_folded_total = sum(int(f.get('foldedStackLines', 0) or 0) for f in loaded_files)
+                event_types_list = [{'code': k, 'count': v} for k, v in type_counts.most_common(1000)]
+                top_codes_list = [{'code': k, 'count': v} for k, v in code_counts.most_common(1000)]
+                top_users_list = [
+                    {'user': k, 'count': v}
+                    for k, v in user_counts.most_common(300) if is_valid_user_candidate(k)
+                ][:200]
+                top_ips_list = [{'ip': k, 'count': v} for k, v in ip_counts.most_common(150)]
+                timeline_buckets_list = [
+                    {'bucket': k, 'total': v['total'], 'errors': v['errors'], 'warnings': v['warnings'], 'info': v['info']}
+                    for k, v in sorted(hour_counts.items())[:2000]
+                ]
+                stats_obj = {
+                    'status': 'ready',
+                    'statsSchemaVersion': STATS_SCHEMA_VERSION,
+                    'totalLogs': total_all,
+                    'rawLinesRead': prev_raw_total or raw_lines_read,
+                    'foldedStackLines': prev_folded_total,
+                    'totalErrors': errors_all,
+                    'totalWarnings': warnings_all,
+                    'totalSuccess': max(0, total_all - errors_all),
+                    'totalUniqueCodes': exact_unique_codes or len(code_counts),
+                    'totalUniqueUsers': exact_unique_users,
+                    'totalUniqueIps': exact_unique_ips or len(ip_counts),
+                    'eventTypes': event_types_list,
+                    'topCodes': top_codes_list,
+                    'topUsers': top_users_list,
+                    'topIps': top_ips_list,
+                    'timelineBuckets': timeline_buckets_list,
+                    'detectedPlatform': 'Entrust IDaaS Cloud' if is_idaas else 'Entrust IdentityGuard OnPremise',
+                    'activeDb': os.path.basename(target_db),
+                    'client': client_name,
+                    'loadedFiles': loaded_files
+                }
+            cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
+            cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
+            conn.commit()
+            conn.close()
+            conn = None
+
+            ACTIVE_DB_PATH = target_db
+            save_active_session(target_db, client_name)
+            _update_upload_job(
+                job_id,
+                dbPath=target_db,
+                status='ready',
+                progress=100,
+                linesProcessed=total_all,
+                totalErrors=errors_all,
+                totalWarnings=warnings_all,
+            )
+            print(f"Indexación completada: {total_all:,} registros ({file_lines:,} en archivo, {folded_stack_lines:,} líneas trace plegadas), {errors_all:,} errores en {target_db}")
     except Exception as e:
-        upload_state['status'] = 'error'
-        upload_state['error'] = str(e)
-        print(f"Error indexando archivo: {e}")
+        if conn is not None and inserted_any:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            if append_mode and file_start_line > 0:
+                try:
+                    cur = conn.cursor()
+                    cur.execute('DELETE FROM logs WHERE line_num >= ?', (file_start_line,))
+                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
+                    conn.commit()
+                except Exception as rb_err:
+                    print(f"Error en rollback parcial de {actual_display_name}: {rb_err}")
+            elif not append_mode:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conn = None
+                purge_db_files(target_db)
+        _update_upload_job(job_id, status='error', error=str(e))
+        print(f"Error indexando archivo ({actual_display_name}): {e}")
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        if delete_source_after and file_path:
+            try:
+                abs_src = os.path.abspath(file_path)
+                abs_up = os.path.abspath(UPLOADS_DIR)
+                if abs_src.startswith(abs_up + os.sep) and os.path.isfile(abs_src):
+                    os.remove(abs_src)
+            except Exception:
+                pass
 
 class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
     # Hardening: Hide Python & SimpleHTTP version banner from scanners (Banner Grabbing prevention)
@@ -2825,7 +2993,12 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         elif path == '/api/version':
             self.handle_get_version()
         elif path == '/api/upload-status':
-            self.send_json(upload_state)
+            job_id = (query.get('jobId', [''])[0] or '').strip()
+            with UPLOAD_JOBS_LOCK:
+                if job_id and job_id in UPLOAD_JOBS:
+                    self.send_json(dict(UPLOAD_JOBS[job_id]))
+                else:
+                    self.send_json(dict(upload_state))
         elif path == '/api/list-server-files':
             self.handle_list_server_files()
         elif path == '/api/activate-db':
@@ -3547,7 +3720,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'server-filter-316',
                 'export-logs-csv-316',
                 'full-audit-317',
-                'hardened-520-3171'
+                'hardened-520-3171',
+                'resilient-upload-3172'
             ],
             'serverUptimeSeconds': round(time.time() - SERVER_START_TIME, 1) if 'SERVER_START_TIME' in globals() else 0,
             'pythonVersion': sys.version.split()[0],
@@ -3737,47 +3911,107 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def handle_upload_chunk(self):
         try:
-            content_length = int(self.headers.get('Content-Length', 0))
+            try:
+                content_length = int(self.headers.get('Content-Length', 0))
+            except Exception:
+                content_length = 0
+            if content_length < 0:
+                self.send_json({'error': 'Content-Length inválido'}, status=400)
+                return
             if content_length > 25 * 1024 * 1024:
                 self.send_json({'error': 'Chunk excede el límite máximo permitido de 25 MB'}, status=413)
                 return
-            chunk_data = self.rfile.read(content_length)
-            
+
+            chunks_buf = bytearray()
+            while len(chunks_buf) < content_length:
+                part = self.rfile.read(content_length - len(chunks_buf))
+                if not part:
+                    break
+                chunks_buf.extend(part)
+            chunk_data = bytes(chunks_buf)
+            if len(chunk_data) != content_length:
+                self.send_json(
+                    {'error': f'Bloque truncado ({len(chunk_data)}/{content_length} bytes). Reintente el bloque.'},
+                    status=400,
+                )
+                return
+
             chunk_index = int(self.headers.get('X-Chunk-Index', 0))
-            total_chunks = int(self.headers.get('X-Total-Chunks', 1))
+            total_chunks = max(1, int(self.headers.get('X-Total-Chunks', 1)))
             file_name = urllib.parse.unquote(self.headers.get('X-File-Name', 'uploaded_log.csv'))
             client_name = urllib.parse.unquote(self.headers.get('X-Client-Name', 'Entrust Client'))
 
-            safe_file_name = re.sub(r'[^a-zA-Z0-9_\.-]', '_', os.path.basename(file_name))
+            safe_file_name = re.sub(r'[^a-zA-Z0-9_\.-]', '_', os.path.basename(file_name)) or 'uploaded_log.log'
             if safe_file_name.lower().endswith(self.BLOCKED_EXTENSIONS):
                 self.send_json({'error': 'Extensión de archivo bloqueada por directiva de seguridad (PHP/Scripts no permitidos)'}, status=403)
                 return
-            temp_path = os.path.join(UPLOADS_DIR, safe_file_name)
 
-            mode = 'wb' if chunk_index == 0 else 'ab'
-            with open(temp_path, mode) as f:
-                f.write(chunk_data)
+            raw_upload_id = (self.headers.get('X-Upload-Id') or '').strip()
+            upload_id = re.sub(r'[^A-Za-z0-9_-]', '', raw_upload_id)[:64]
+            staged_name = f"{upload_id}__{safe_file_name}" if upload_id else safe_file_name
+            temp_path = os.path.join(UPLOADS_DIR, staged_name)
+
+            raw_offset = self.headers.get('X-Chunk-Offset')
+            if raw_offset is not None:
+                try:
+                    chunk_offset = max(0, int(raw_offset))
+                except Exception:
+                    chunk_offset = None
+            else:
+                chunk_offset = None
+
+            if chunk_offset is not None:
+                file_mode = 'wb' if (chunk_index == 0 and chunk_offset == 0) else ('r+b' if os.path.exists(temp_path) else 'wb')
+                with open(temp_path, file_mode) as f:
+                    f.seek(chunk_offset)
+                    f.write(chunk_data)
+            else:
+                mode = 'wb' if chunk_index == 0 else 'ab'
+                with open(temp_path, mode) as f:
+                    f.write(chunk_data)
 
             pct = int(((chunk_index + 1) / total_chunks) * 100)
-            upload_state['fileName'] = file_name
-            upload_state['clientName'] = client_name
-            upload_state['clientSlug'] = get_client_slug(client_name)
-            upload_state['status'] = 'uploading'
-            upload_state['progress'] = pct
+            job_id = upload_id or ''
+            _update_upload_job(
+                job_id or None,
+                fileName=safe_file_name,
+                clientName=client_name,
+                clientSlug=get_client_slug(client_name),
+                status='uploading',
+                progress=pct,
+            )
+
+            resp_payload = {'success': True, 'chunkIndex': chunk_index, 'progress': pct}
+            if job_id:
+                resp_payload['jobId'] = job_id
 
             if chunk_index == total_chunks - 1:
                 append_mode = str(self.headers.get('X-Append-Mode', 'false')).lower() == 'true'
                 server_tag = urllib.parse.unquote(self.headers.get('X-Server-Tag', '')).strip()
-                upload_state['status'] = 'indexing'
-                upload_state['progress'] = 0
-                upload_state['linesProcessed'] = 0
-                upload_state['totalErrors'] = 0
-                upload_state['error'] = None
-                thread = threading.Thread(target=index_file_in_background, args=(temp_path, client_name, append_mode, server_tag))
+                if not job_id:
+                    job_id = f"job_{int(time.time() * 1000)}_{os.getpid()}_{threading.get_ident()}"
+                resp_payload['jobId'] = job_id
+                _update_upload_job(
+                    job_id,
+                    status='indexing',
+                    fileName=safe_file_name,
+                    clientName=client_name,
+                    clientSlug=get_client_slug(client_name),
+                    fileSize=0,
+                    progress=0,
+                    linesProcessed=0,
+                    totalErrors=0,
+                    error=None,
+                )
+                thread = threading.Thread(
+                    target=index_file_in_background,
+                    args=(temp_path, client_name, append_mode, server_tag),
+                    kwargs={'display_name': safe_file_name, 'delete_source_after': True, 'job_id': job_id},
+                )
                 thread.daemon = True
                 thread.start()
 
-            self.send_json({'success': True, 'chunkIndex': chunk_index, 'progress': pct})
+            self.send_json(resp_payload)
         except Exception as e:
             self.send_json({'error': str(e)}, status=500)
 
@@ -4010,9 +4244,10 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                 (sl, el),
                                             )
                                             f['realWarnings'] = int((cur.fetchone() or [0])[0] or 0)
-                                stats_cached = recompute_sqlite_stats_obj(
+                                recompute_stats = recompute_sqlite_stats_obj(
                                     cur, db, fresh_cached.get('client') or client_display, loaded_files
                                 )
+                                stats_cached = recompute_stats
                                 stats_cached['client'] = client_display
                                 cur.execute(
                                     'INSERT OR REPLACE INTO server_stats VALUES (?, ?)',

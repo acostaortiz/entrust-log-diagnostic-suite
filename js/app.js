@@ -85,7 +85,7 @@ window.computeSha256HexGlobal = computeSha256Hex;
 function buildForensicSealHex(scope, payloadObj) {
   const canonical = JSON.stringify({
     scope: String(scope || 'FORENSIC'),
-    suiteVersion: (typeof window !== 'undefined' && window.appState?.appVersion?.version) ? window.appState.appVersion.version : 'v3.17.1',
+    suiteVersion: (typeof window !== 'undefined' && window.appState?.appVersion?.version) ? window.appState.appVersion.version : 'v3.17.2',
     ...(payloadObj && typeof payloadObj === 'object' ? payloadObj : {})
   });
   return computeSha256Hex(canonical);
@@ -2488,7 +2488,7 @@ document.addEventListener('DOMContentLoaded', () => {
       suiteLabel: 'Suite de Diagnóstico',
       confidentialUse: 'Confidencial — Para uso exclusivo de <strong>{client}</strong>.',
       digitalSeal: '🔒 <strong>SELLO DIGITAL DE AUTENTICIDAD & AUDITORÍA SHA-256:</strong>',
-      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.17.1',
+      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.17.2',
       onePageTitle: 'DICTAMEN EJECUTIVO DIRECTIVO — AUDITORÍA FORENSE ENTRUST',
       onePageHealth: 'Salud Operativa Clúster',
       onePageTraces: 'Trazas Procesadas',
@@ -2583,7 +2583,7 @@ document.addEventListener('DOMContentLoaded', () => {
       suiteLabel: 'Diagnostic Suite',
       confidentialUse: 'Confidential — For the exclusive use of <strong>{client}</strong>.',
       digitalSeal: '🔒 <strong>SHA-256 DIGITAL AUDIT & AUTHENTICITY SEAL:</strong>',
-      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.17.1',
+      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.17.2',
       onePageTitle: 'EXECUTIVE BOARD BRIEFING — ENTRUST FORENSIC AUDIT',
       onePageHealth: 'Cluster Health Index',
       onePageTraces: 'Processed Logs',
@@ -5142,7 +5142,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <!-- Sello SHA-256 de Autenticidad -->
           <div style="margin-top:16px; padding:10px 14px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; font-size:10px; color:#475569; font-family:monospace; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <span style="word-break:break-all;">${i18n.digitalSeal} ${buildForensicSealHex('FORENSIC-REPORT', { client: activeClient?.name || 'Entrust', version: activeClient?.version || '', dateStamp: new Date().toISOString().slice(0, 10), totalLogs: totalCount, totalErrors: criticalLogsCount, totalWarnings: warningLogsCount, fileCount: consolidated.fileCount || 1, activeLockedUsers: lockedUsersCount, topCodes: sortedIncidents.slice(0, 10).map(x => `${x.code}:${x.count}`) })}</span>
-            <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || 'v3.17.1'))}</span>
+            <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || 'v3.17.2'))}</span>
           </div>
         </div>
       </div>
@@ -7947,34 +7947,71 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
   }
 
   async function uploadFileInChunksToServer(file, clientName, onProgress, appendMode = false, serverTag = '') {
-    const chunkSize = 10 * 1024 * 1024; // 10 MB por bloque (mantiene el uso de RAM del navegador en <15 MB)
-    const totalChunks = Math.ceil(file.size / chunkSize);
+    const chunkSize = 4 * 1024 * 1024; // 4 MB por bloque (estable sobre LAN/WAN con reintento idempotente)
+    const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
     const fileName = encodeURIComponent(file.name);
     const encClientName = encodeURIComponent(clientName);
     const encServerTag = encodeURIComponent(serverTag || '');
+    const uploadId = `u${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    let jobId = '';
+    const retryDelays = [1000, 2000, 4000, 6000];
 
     for (let i = 0; i < totalChunks; i++) {
       const start = i * chunkSize;
       const end = Math.min(file.size, start + chunkSize);
       const chunkBlob = file.slice(start, end);
       const chunkBuffer = await chunkBlob.arrayBuffer();
+      let chunkOk = false;
+      let lastChunkErr = null;
 
-      const res = await fetch('/api/upload-chunk', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-Chunk-Index': String(i),
-          'X-Total-Chunks': String(totalChunks),
-          'X-File-Name': fileName,
-          'X-Client-Name': encClientName,
-          'X-Append-Mode': appendMode ? 'true' : 'false',
-          'X-Server-Tag': encServerTag
-        },
-        body: chunkBuffer
-      });
+      for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        try {
+          const res = await fetch('/api/upload-chunk', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Chunk-Index': String(i),
+              'X-Total-Chunks': String(totalChunks),
+              'X-File-Name': fileName,
+              'X-Client-Name': encClientName,
+              'X-Append-Mode': appendMode ? 'true' : 'false',
+              'X-Server-Tag': encServerTag,
+              'X-Upload-Id': uploadId,
+              'X-Chunk-Offset': String(start)
+            },
+            body: chunkBuffer
+          });
 
-      if (!res.ok) {
-        throw new Error(`Error en el servidor al subir bloque ${i + 1}/${totalChunks}`);
+          if (res.ok) {
+            try {
+              const parsedRes = await res.json();
+              if (parsedRes && parsedRes.jobId) jobId = parsedRes.jobId;
+            } catch (_) {}
+            chunkOk = true;
+            break;
+          }
+          const errJson = await res.json().catch(() => ({}));
+          if (res.status >= 400 && res.status < 500 && res.status !== 400 && res.status !== 408 && res.status !== 429) {
+            const fatalErr = new Error(errJson.error || `HTTP ${res.status} al subir bloque ${i + 1}/${totalChunks}`);
+            fatalErr.nonRetryable = true;
+            throw fatalErr;
+          }
+          lastChunkErr = new Error(errJson.error || `HTTP ${res.status} en bloque ${i + 1}/${totalChunks}`);
+        } catch (fetchErr) {
+          if (fetchErr && fetchErr.nonRetryable) throw fetchErr;
+          lastChunkErr = fetchErr;
+        }
+        if (attempt < retryDelays.length) {
+          const waitMs = retryDelays[attempt];
+          if (onProgress) {
+            onProgress(start, file.size, `⏳ Reintentando bloque ${i + 1}/${totalChunks} (intento ${attempt + 2}/${retryDelays.length + 1})...`);
+          }
+          await new Promise(r => setTimeout(r, waitMs));
+        }
+      }
+
+      if (!chunkOk) {
+        throw lastChunkErr || new Error(`Error en el servidor al subir bloque ${i + 1}/${totalChunks}`);
       }
 
       const pct = Math.round(((i + 1) / totalChunks) * 100);
@@ -7985,27 +8022,56 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       }
     }
 
-    // Esperar indexación en segundo plano en el Servidor
+    // Esperar indexación en segundo plano en el Servidor (tolerante a cortes transitorios de red)
+    const statusUrl = jobId ? `/api/upload-status?jobId=${encodeURIComponent(jobId)}` : '/api/upload-status';
+    let transientPollErrors = 0;
+    const maxTransientPollErrors = 15;
     while (true) {
       await new Promise(r => setTimeout(r, 1200));
-      const statusRes = await fetch('/api/upload-status');
-      if (!statusRes.ok) continue;
-      const statusData = await statusRes.json();
-      if (statusData.status === 'ready') {
-        return statusData;
-      } else if (statusData.status === 'indexing') {
-        if (onProgress) {
-          onProgress(
-            statusData.progress,
-            100,
-            `⚡ Servidor Indexando SQLite en Tiempo Real: ${statusData.progress}% (${(statusData.linesProcessed || 0).toLocaleString()} eventos | ${(statusData.totalErrors || 0).toLocaleString()} errores)`
-          );
+      try {
+        const statusRes = await fetch(statusUrl);
+        if (!statusRes.ok) {
+          transientPollErrors++;
+          if (transientPollErrors >= maxTransientPollErrors) {
+            const httpErr = new Error(`El servidor devolvió HTTP ${statusRes.status} tras ${maxTransientPollErrors} intentos`);
+            httpErr.isTerminalJobError = true;
+            throw httpErr;
+          }
+          if (onProgress) {
+            onProgress(0, 100, `⏳ Esperando respuesta de indexación (reintento ${transientPollErrors}/${maxTransientPollErrors})...`);
+          }
+          continue;
         }
-      } else if (statusData.status === 'error') {
-        throw new Error(statusData.error || 'Error durante la indexación en el servidor');
+        const statusData = await statusRes.json();
+        transientPollErrors = 0;
+        if (statusData.status === 'ready') {
+          return statusData;
+        } else if (statusData.status === 'indexing') {
+          if (onProgress) {
+            onProgress(
+              statusData.progress,
+              100,
+              `⚡ Servidor Indexando SQLite en Tiempo Real: ${statusData.progress}% (${(statusData.linesProcessed || 0).toLocaleString()} eventos | ${(statusData.totalErrors || 0).toLocaleString()} errores)`
+            );
+          }
+        } else if (statusData.status === 'error') {
+          const idxErr = new Error(statusData.error || 'Error durante la indexación en el servidor');
+          idxErr.isTerminalJobError = true;
+          throw idxErr;
+        }
+      } catch (pollErr) {
+        if (pollErr && pollErr.isTerminalJobError) throw pollErr;
+        transientPollErrors++;
+        if (transientPollErrors >= maxTransientPollErrors) {
+          throw new Error(`Se perdió comunicación con el servidor durante indexación tras ${maxTransientPollErrors} reintentos: ${pollErr?.message || 'Error de red'}`);
+        }
+        if (onProgress) {
+          onProgress(0, 100, `⏳ Reconectando con servidor (${transientPollErrors}/${maxTransientPollErrors})...`);
+        }
       }
     }
   }
+  window.uploadFileInChunksToServerGlobal = uploadFileInChunksToServer;
 
   function applyServerStatsSnapshot(statsData, cId, currentClient) {
     state.isServerApi = true;
@@ -11771,9 +11837,20 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       window.print();
     });
 
+    const isSupportedLogFile = (f) => {
+      const fn = (f && f.name ? String(f.name) : '').trim();
+      if (!fn) return false;
+      return !/\.(exe|dll|so|bin|msi|dmg|pkg|png|jpe?g|gif|bmp|ico|webp|svg|pdf|docx?|xlsx?|pptx?|mp3|mp4|avi|mov|mkv|iso|img|class|jar|war|ear|pyc|py|php\d*|phtml|phar|aspx?|jspx?|cgi|pl|sh|bat|cmd|ps1|vbs|db|sqlite\d*|wal|shm|env|git|htaccess|htpasswd|ini|bak|sql)$/i.test(fn);
+    };
+    window.isSupportedLogFileGlobal = isSupportedLogFile;
+
     dom.fileInput?.addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []);
       if (files.length === 0) return;
+      if (state.isServerIndexing) {
+        alert('⏳ Ya hay una carga o indexación activa en el servidor. Espera a que finalice antes de subir otro lote.');
+        return;
+      }
 
       try {
       const isPcapFile = (f) => /\.(pcapng|pcap|cap|dmp)(\.gz)?$/i.test((f.name || '').toLowerCase());
@@ -11786,19 +11863,15 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         if (nonPcapFiles.length === 0) return;
       }
 
-      const isSupportedFile = (f) => {
-        const fn = (f.name || '').toLowerCase();
-        return /\.(log|txt|csv|json|out|tsv|gz|zip|tgz|bz2|tar)$/i.test(fn)
-          || /\.(log|out|txt)\.\d+$/i.test(fn)
-          || /\.\d{4}-\d{2}-\d{2}(\.\d+)?$/.test(fn)
-          || /[-_]\d{8}(\.\d+)?$/.test(fn);
-      };
-      const supportedFiles = nonPcapFiles.filter(isSupportedFile);
-      const skippedFiles = nonPcapFiles.filter(f => !isSupportedFile(f));
-      skippedFiles.forEach(sf => {
-        showAnalysisStatus(false, `⚠️ Archivo omitido: ${sf.name}`, 'Solo se procesan logs (.log, .log.N, .gz, .zip, .out, .txt, .csv, .json) o capturas PCAP (.pcap, .pcapng, .cap).');
-      });
-      if (supportedFiles.length === 0) return;
+      const supportedFiles = nonPcapFiles.filter(isSupportedLogFile);
+      supportedFiles.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
+      const skippedFiles = nonPcapFiles.filter(f => !isSupportedLogFile(f));
+      if (supportedFiles.length === 0) {
+        if (skippedFiles.length > 0) {
+          showAnalysisStatus(false, `⚠️ Archivos omitidos (${skippedFiles.length}): ${skippedFiles.map(s => s.name).join(', ')}`, 'Solo se procesan archivos de logs (.log, .1..N, .gz, .zip, .out, .txt, .err, .csv, etc.) o capturas PCAP.');
+        }
+        return;
+      }
 
       if (window.UserTraceReport) {
         window.UserTraceReport.forensicMatrixData = null;
@@ -11822,14 +11895,16 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
       let serverAvailable = false;
       if (typeof window !== 'undefined' && String(window.location.protocol || '').startsWith('http')) {
-        try {
-          const probeCtrl = new AbortController();
-          const probeTimer = setTimeout(() => probeCtrl.abort(), 2500);
-          const vRes = await fetch('/api/version', { signal: probeCtrl.signal });
-          clearTimeout(probeTimer);
-          serverAvailable = vRes.ok;
-        } catch (probeErr) {
-          serverAvailable = false;
+        for (let pTry = 0; pTry < 2 && !serverAvailable; pTry++) {
+          try {
+            const probeCtrl = new AbortController();
+            const probeTimer = setTimeout(() => probeCtrl.abort(), 6000);
+            const vRes = await fetch('/api/version', { signal: probeCtrl.signal });
+            clearTimeout(probeTimer);
+            serverAvailable = vRes.ok;
+          } catch (probeErr) {
+            if (pTry === 0) await new Promise(r => setTimeout(r, 600));
+          }
         }
       }
 
@@ -11837,35 +11912,47 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         state.isServerApi = true;
         state.isServerIndexing = true;
         let uploadedToServer = 0;
-        let serverUploadFailed = false;
-        let lastServerErr = null;
-        let failedFileName = '';
+        const failedFiles = [];
+        let consecutiveFailures = 0;
         try {
           for (let fIdx = 0; fIdx < supportedFiles.length; fIdx++) {
             const file = supportedFiles[fIdx];
             const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
             const useAppend = isAccumulate || uploadedToServer > 0;
-            showAnalysisStatus(true, `🚀 Indexando en SQLite Servidor [${fIdx + 1}/${supportedFiles.length}]: ${file.name} (${sizeMb} MB)...`, 'Modo 100% paginable sin límite de 15,000 registros...');
+            showAnalysisStatus(true, `🚀 Indexando en SQLite Servidor [${fIdx + 1}/${supportedFiles.length}]: ${file.name} (${sizeMb} MB)...`, 'Modo 100% paginable sin límite de registros...');
             try {
               await uploadFileInChunksToServer(file, activeClientName, (current, total, msg) => {
                 showAnalysisStatus(true, `⚙️ [${fIdx + 1}/${supportedFiles.length}] ${file.name} (${sizeMb} MB)`, msg);
               }, useAppend, activeServerTag);
               uploadedToServer++;
+              consecutiveFailures = 0;
               if (supportedFiles.length > 1 && fIdx < supportedFiles.length - 1) {
                 await refreshServerSessionStatsOnly(state.activeClientId).catch(() => {});
               }
             } catch (serverErr) {
-              console.warn('Fallo en subida al servidor:', serverErr);
-              serverUploadFailed = true;
-              lastServerErr = serverErr;
-              failedFileName = file.name;
-              break;
+              console.warn(`Fallo en subida de ${file.name} al servidor:`, serverErr);
+              failedFiles.push({ name: file.name, error: serverErr?.message || 'Error de conexión/indexación' });
+              consecutiveFailures++;
+              if (consecutiveFailures >= 3) {
+                let alive = false;
+                try {
+                  const chk = await fetch('/api/version');
+                  alive = chk.ok;
+                } catch (_) {
+                  alive = false;
+                }
+                if (!alive) break;
+                consecutiveFailures = 0;
+              }
             }
           }
         } finally {
           state.isServerIndexing = false;
         }
-        if (!serverUploadFailed && uploadedToServer === supportedFiles.length) {
+        const skippedSuffix = skippedFiles.length > 0
+          ? ` | Omitidos (${skippedFiles.length}): ${skippedFiles.map(s => s.name).join(', ')}`
+          : '';
+        if (failedFiles.length === 0 && uploadedToServer === supportedFiles.length) {
           if (window.storageEngine) {
             if (typeof window.storageEngine.clearActiveSession === 'function') {
               await window.storageEngine.clearActiveSession().catch(() => {});
@@ -11879,7 +11966,11 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
             window.UserTraceReport.fetchForensicMatrix(true);
           }
           const srvMetrics = getConsolidatedMetrics();
-          showAnalysisStatus(false, `✅ ${supportedFiles.length} Archivo(s) Indexados en SQLite (${srvMetrics.totalLogs.toLocaleString()} registros 100% paginables)`, `Servidor activo: ${(srvMetrics.totalLogs || 0).toLocaleString()} registros navegables página a página.`);
+          showAnalysisStatus(
+            false,
+            `✅ ${supportedFiles.length} Archivo(s) Indexados en SQLite (${srvMetrics.totalLogs.toLocaleString()} registros 100% paginables)`,
+            `Servidor activo: ${(srvMetrics.totalLogs || 0).toLocaleString()} registros navegables página a página.${skippedSuffix}`
+          );
           switchTab('analyzer');
           return;
         }
@@ -11890,12 +11981,22 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
             window.UserTraceReport.fetchForensicMatrix(true);
           }
           const srvMetrics = getConsolidatedMetrics();
+          const failSummary = failedFiles.map(x => `${x.name} [${x.error}]`).join('; ');
           showAnalysisStatus(
             false,
             `⚠️ Carga parcial en SQLite (${uploadedToServer}/${supportedFiles.length} archivos indexados — ${(srvMetrics.totalLogs || 0).toLocaleString()} registros)`,
-            `Falló en ${failedFileName || 'archivo siguiente'}: ${lastServerErr?.message || 'Error de conexión/indexación'}`
+            `Fallaron (${failedFiles.length}): ${failSummary}${skippedSuffix}`
           );
           switchTab('analyzer');
+          return;
+        }
+        if (failedFiles.length > 0) {
+          const failSummary = failedFiles.map(x => `${x.name} [${x.error}]`).join('; ');
+          showAnalysisStatus(
+            false,
+            `❌ Error indexando archivos en servidor SQLite (0/${supportedFiles.length} completados)`,
+            `Detalle: ${failSummary}${skippedSuffix}`
+          );
           return;
         }
       }
