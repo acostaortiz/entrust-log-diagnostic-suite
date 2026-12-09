@@ -206,7 +206,7 @@ window.escapeHtml = escapeHtml;
           <tr style="border-bottom:1px solid var(--border-color); background:${idx % 2 === 0 ? 'transparent' : 'rgba(15,23,42,0.02)'};">
             <td style="padding:10px; font-weight:700; color:var(--text-main); font-family:'JetBrains Mono', monospace; font-size:0.82rem;">
               <span style="cursor:pointer; color:#0284c7; text-decoration:underline;" data-user="${escapeHtml(u.user)}" onclick="window.UserTraceReport ? window.UserTraceReport.openModal(this.getAttribute('data-user')) : null" title="Haga clic para ver el Informe de Trazabilidad y Seguridad de este usuario">
-                👤 ${escapeHtml(u.user)}
+                👤 ${escapeHtml(typeof window.maskPiiUser === 'function' ? window.maskPiiUser(u.user) : u.user)}
               </span>
               ${u.isLocked ? '<span style="color:#ef4444; font-size:10px; font-weight:800; background:rgba(239,68,68,0.15); padding:1px 6px; border-radius:3px; margin-left:4px;">BLOQUEADO</span>' : (u.hadHistoricalLock ? '<span style="color:#d97706; font-size:10px; font-weight:800; background:rgba(245,158,11,0.15); padding:1px 6px; border-radius:3px; margin-left:4px;">RECUPERADO</span>' : '')}
             </td>
@@ -227,6 +227,48 @@ window.escapeHtml = escapeHtml;
           </tr>
         `;
       });
+
+      const fmDataRef = (typeof window !== 'undefined' && window.UserTraceReport) ? window.UserTraceReport.forensicMatrixData : null;
+      const anomData = fmDataRef && fmDataRef.securityAnomalies ? fmDataRef.securityAnomalies : null;
+      const anomSum = anomData && anomData.summary ? anomData.summary : { totalBurstUsers: 0, multiIpUsers: 0, totalIpSpikes: 0, highestSeverity: 'NOMINAL' };
+      const burstRowsHtml = ((anomData && Array.isArray(anomData.userLockoutBursts)) ? anomData.userLockoutBursts : []).slice(0, 8).map(b => {
+        const dispU = typeof window.maskPiiUser === 'function' ? window.maskPiiUser(b.user || '') : (b.user || '');
+        const sevBg = b.severity === 'CRITICAL' ? 'rgba(239,68,68,0.16)' : 'rgba(245,158,11,0.16)';
+        const sevCol = b.severity === 'CRITICAL' ? '#ef4444' : '#f59e0b';
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; border-radius:6px; background:var(--bg-secondary); border:1px solid var(--border-color); font-size:0.76rem;">
+            <span><strong style="font-family:'JetBrains Mono', monospace; color:${sevCol};">👤 ${escapeHtml(dispU)}</strong> — <span style="color:var(--text-main);">${escapeHtml(b.reason || '')}</span></span>
+            <span style="background:${sevBg}; color:${sevCol}; border:1px solid ${sevCol}; padding:1px 7px; border-radius:4px; font-size:0.68rem; font-weight:800;">${escapeHtml(b.severity || 'HIGH')} · Max 1h: ${Number(b.maxLockouts1h || 0)}</span>
+          </div>`;
+      }).join('');
+      const spikeRowsHtml = ((anomData && Array.isArray(anomData.ipRejectionSpikes)) ? anomData.ipRejectionSpikes : []).slice(0, 6).map(sp => {
+        const sevBg = sp.severity === 'CRITICAL' ? 'rgba(239,68,68,0.16)' : 'rgba(245,158,11,0.16)';
+        const sevCol = sp.severity === 'CRITICAL' ? '#ef4444' : '#f59e0b';
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; border-radius:6px; background:var(--bg-secondary); border:1px solid var(--border-color); font-size:0.76rem;">
+            <span style="font-family:monospace;"><strong style="color:${sevCol};">🌐 ${escapeHtml(sp.sourceIp || '')}</strong> · Ventana 5m: ${escapeHtml(sp.window5m || '')} · <code>${escapeHtml(sp.topCode || '')}</code></span>
+            <span style="background:${sevBg}; color:${sevCol}; border:1px solid ${sevCol}; padding:1px 7px; border-radius:4px; font-size:0.68rem; font-weight:800; font-family:monospace;">${Number(sp.count5m || 0).toLocaleString()} / 5m · Pico ${Number(sp.peakPerMin || 0)}/min</span>
+          </div>`;
+      }).join('');
+
+      const anomaliesPanelHtml = anomData ? `
+        <div class="threat-anomalies-panel" style="margin-top:14px; background:var(--bg-secondary); border:1px solid var(--border-color); border-left:4px solid ${anomSum.highestSeverity === 'CRITICAL' ? '#ef4444' : (anomSum.highestSeverity === 'NOMINAL' ? '#10b981' : '#f59e0b')}; border-radius:8px; padding:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <div style="font-weight:800; font-size:0.84rem; color:var(--text-main);">⚡ Anomalías de Seguridad SOC (Ráfagas Bloqueo &lt;1h, Multi-IP &amp; Picos por IP 5m)</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:0.72rem; font-family:monospace;">
+              <span>Ráfagas usuario: <strong>${Number(anomSum.totalBurstUsers || 0)}</strong></span>
+              <span>Multi-IP: <strong>${Number(anomSum.multiIpUsers || 0)}</strong></span>
+              <span>Picos IP (5m): <strong>${Number(anomSum.totalIpSpikes || 0)}</strong></span>
+              <span style="font-weight:800; color:${anomSum.highestSeverity === 'CRITICAL' ? '#ef4444' : '#10b981'};">[${escapeHtml(anomSum.highestSeverity || 'NOMINAL')}]</span>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            ${burstRowsHtml}
+            ${spikeRowsHtml}
+            ${(!burstRowsHtml && !spikeRowsHtml) ? '<div style="font-size:0.76rem; color:#10b981; font-weight:700;">✅ Sin ráfagas ≥3 bloqueos/1h, alternancia multi-IP ni picos de rechazo por IP detectados.</div>' : ''}
+          </div>
+        </div>
+      ` : '';
 
       container.innerHTML = `
         <div style="background:var(--bg-primary); border:1px solid var(--border-color); border-radius:10px; padding:16px;">
@@ -278,12 +320,13 @@ window.escapeHtml = escapeHtml;
               </button>
             </div>
           </div>
+          ${anomaliesPanelHtml}
         </div>
       `;
 
       document.getElementById('btn-export-soc-report-mini')?.addEventListener('click', () => {
         const text = `=== DICTAMEN DE INCIDENTE PARA SOC / PREVENCIÓN DE FRAUDE ===\nFecha: ${new Date().toLocaleString('es-VE')}\nIntentos Fallidos Totales: ${report.totalFailedAuth.toLocaleString()}\nCuentas Más Afectadas:\n` +
-          report.topTargetUsers.map(u => `- ${u.user}: ${u.attempts.toLocaleString()} intentos (${u.codesList})`).join('\n');
+          report.topTargetUsers.map(u => `- ${typeof window.maskPiiUser === 'function' ? window.maskPiiUser(u.user) : u.user}: ${u.attempts.toLocaleString()} intentos (${u.codesList})`).join('\n');
         navigator.clipboard.writeText(text).then(() => {
           alert('✅ Ficha de incidente copiada al portapapeles para el equipo de SOC / Fraude.');
         });

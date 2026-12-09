@@ -76,17 +76,33 @@ const ENTRUST_EXACT_CATALOG = {
     remediation: '1. Validar si el fallo proviene de tecleo incorrecto o credencial desactualizada en caché.\n2. Monitorear reintentos repetidos para prevenir bloqueo automático (AUD6002).'
   },
 
-  // 5205xxx: Validación de Credenciales & Bloqueos
+  // 5205xxx–5206xxx: Validación de Credenciales, Directorio, Bloqueos & Activación
+  '5205002': {
+    title: 'Parámetro o Atributo de Búsqueda de Usuario Inválido en Repositorio',
+    category: 'Directorio de Identidades',
+    severity: 'ERROR',
+    meaning: 'Entrust IdentityGuard rechazó o no pudo resolver la consulta de identidad debido a un formato o grupo/atributo inválido en el repositorio LDAP/AD.',
+    rootCause: 'Identificador de usuario mal formado, ausencia de prefijo de grupo/repositorio o mapeo inconsistente de atributos LDAP.',
+    remediation: '1. Verificar que la aplicación consumidora envíe el prefijo de repositorio correcto (ej. bancomercantil/ o GR-juridico/).\n2. Validar el mapeo de atributos de búsqueda en IdentityGuard Admin.'
+  },
   '5205003': {
     title: 'Usuario o Alias No Encontrado en Directorio / Grupo',
     category: 'Directorio de Identidades',
     severity: 'ERROR',
     meaning: 'IdentityGuard no pudo localizar el usuario o alias solicitado dentro del repositorio o grupo de búsqueda configurado.',
-    rootCause: 'El usuario fue dado de baja, pertenece a otro searchbase/grupo LDAP o aún no ha sido sincronizado.',
-    remediation: '1. Verificar el searchbase/grupo LDAP de la cuenta en IdentityGuard Admin.\n2. Ejecutar sincronización con Active Directory / directorio de identidades.'
+    rootCause: 'El usuario fue dado de baja, se envió sin prefijo de grupo (bancomercantil/ o GR-juridico/), o pertenece a otro searchbase LDAP aún no sincronizado.',
+    remediation: '1. Verificar si la aplicación integradora omitió el prefijo de dominio/grupo en la petición.\n2. Ejecutar sincronización del searchbase correspondiente con Active Directory / LDAP.'
   },
   '5205079': { title: 'Cuenta Bloqueada por Intentos Fallidos Consecutivos', category: 'Políticas de Seguridad', severity: 'CRITICAL', meaning: 'La cuenta del usuario fue suspendida temporalmente tras superar el límite de intentos fallidos.', rootCause: 'Posible ataque de fuerza bruta o usuario ingresando credenciales desactualizadas repetidamente.', remediation: 'Desbloquear la cuenta en la consola de Entrust IdentityGuard y restablecer el contador de intentos fallidos.' },
   '5205080': { title: 'Cuenta Deshabilitada por Administración', category: 'Gestión de Cuentas', severity: 'ERROR', meaning: 'La cuenta se encuentra en estado inactivo o deshabilitada por decisión administrativa.', rootCause: 'Suspensión manual por parte de un oficial de seguridad o baja en nómina/LDAP.', remediation: 'Verificar el estado del usuario en el Directorio Activo y reactivar en la consola de administración si corresponde.' },
+  '5205138': {
+    title: 'Identificador o Alias de Usuario No Resuelto en Directorio',
+    category: 'Directorio de Identidades',
+    severity: 'ERROR',
+    meaning: 'El alias o identificador suministrado no coincide con ningún registro activo dentro del directorio configurado.',
+    rootCause: 'Petición sin prefijo de repositorio, usuario inexistente en el grupo objetivo o desfase temporal de replicación LDAP.',
+    remediation: '1. Confirmar la existencia de la cuenta y su prefijo de repositorio.\n2. Validar la sincronización del directorio LDAP en IdentityGuard Admin.'
+  },
   '5205139': { title: 'Usuario o Alias No Encontrado (Unable to Find User or Alias)', category: 'Directorio de Identidades', severity: 'ERROR', meaning: 'No se pudo localizar ningún usuario para el nombre de usuario o alias suministrado en la operación.', rootCause: 'Identificador inexistente en la base de datos o desfase en la sincronización de alias con el directorio.', remediation: 'Verificar la existencia de la cuenta/alias en la Consola de Administración de IdentityGuard y resincronizar el directorio.' },
   '5205145': {
     title: 'Error de Librería / Operación de Token',
@@ -105,14 +121,60 @@ const ENTRUST_EXACT_CATALOG = {
     rootCause: 'Token desincronizado, código OTP expirado/erróneo o discrepancia entre el serial ingresado y el serial enrolado.',
     remediation: '1. Resincronizar el token en IdentityGuard Admin y validar la hora NTP.\n2. Confirmar que el serial del soft token coincida con el asignado al usuario.'
   },
+  '5206001': {
+    title: 'Autenticador o Tarjeta Grid Pendiente de Activación',
+    category: 'Enrolamiento / Tarjetas Grid & Tokens',
+    severity: 'ERROR',
+    meaning: 'El dispositivo, Token o Tarjeta Grid asociada al usuario aún se encuentra pendiente de activación o confirmación inicial de uso.',
+    rootCause: 'Tarjeta Grid / Soft Token asignado en repositorio pero no activado en consola o sin completar el flujo de activación del usuario.',
+    remediation: '1. Verificar el estado del autenticador (Pending Activation / Unconfirmed) en IdentityGuard Admin.\n2. Ejecutar la activación/confirmación o reemitir el proceso de enrolamiento al titular.'
+  },
 
   // AUDxxx: Auditoría Administrativa & Eventos Nominales (Alineado 100% a Manuales Oficiales IG 11/12/13)
   'AUD100': { title: 'Inicialización por Primera Vez (First Time Initialization)', category: 'System Initialization audit messages', severity: 'INFO', meaning: 'Entrust IdentityGuard completó la inicialización por primera vez con número de serie inicial, límite de usuarios de licencia y fecha de expiración (Manual oficial IG 13.0: First time initialization performed).', rootCause: 'Instalación o inicialización inicial de la instancia/base de datos IdentityGuard.', remediation: 'Registro de auditoría nominal de arranque inicial.' },
   'AUD101': { title: 'Inicio de Sesión de Administrador Master en supersh (Master User Shell Login)', category: 'Master User audit messages', severity: 'INFO', meaning: 'Un administrador Master inició sesión en la consola interactiva supersh.', rootCause: 'Mantenimiento o ejecución de tareas administrativas autorizadas.', remediation: 'Auditar que las acciones ejecutadas coincidan con la ventana de cambio aprobada.' },
   'AUD102': { title: 'Cierre de Sesión de Administrador Master en supersh (Master User Shell Logout)', category: 'Master User audit messages', severity: 'INFO', meaning: 'El administrador Master cerró la sesión interactiva supersh.', rootCause: 'Finalización de la sesión de administración.', remediation: 'Registro de auditoría nominal.' },
   'AUD105': { title: 'Inicialización de Réplica (Replica Initialization)', category: 'Service audit messages', severity: 'INFO', meaning: 'Una instancia réplica de IdentityGuard completó su inicialización contra el clúster.', rootCause: 'Alta o sincronización inicial de nodo réplica en la topología.', remediation: 'Confirmar estado de replicación saludable en consola.' },
+  'AUD160': {
+    title: 'Certificado del Keystore Próximo a Expirar (Certificate Near Expiry)',
+    category: 'Auditoría de Certificados (Keystore)',
+    severity: 'WARN',
+    manualFile: 'IG_130_Admin_WebHelp/ig_admin/certauth/auditing_user_certificates.htm',
+    meaning: 'Un certificado monitoreado dentro del keystore de IdentityGuard ingresó dentro del umbral configurado de vencimiento (Certificate Audit Expiry Day Limit, por defecto 30 días).',
+    rootCause: 'Certificado X.509 de servidor Tomcat, LDAPS o autoridad emisora monitoreado próximo a alcanzar su fecha de caducidad.',
+    remediation: '1. Identificar el alias e issuer del certificado en Entrust IdentityGuard Admin y mediante $IG_HOME/jdk/bin/keytool -list -v -keystore $IG_HOME/etc/keystore.\n2. Emitir e importar la renovación antes de la fecha límite para evitar interrupciones TLS/AUD161.'
+  },
+  'AUD161': {
+    title: 'Certificado del Keystore Expirado (Certificate Past Expiry)',
+    category: 'Auditoría de Certificados (Keystore)',
+    severity: 'ERROR',
+    manualFile: 'IG_130_Admin_WebHelp/ig_admin/certauth/auditing_user_certificates.htm',
+    meaning: 'Un certificado monitoreado en el keystore de IdentityGuard superó su fecha de vencimiento.',
+    rootCause: 'Caducidad sin renovación oportuna del certificado en el keystore monitoreado.',
+    remediation: '1. Renovar e importar el certificado actualizado en $IG_HOME/etc/keystore de forma inmediata.\n2. Reiniciar los servicios afectados para recargar la cadena de confianza.'
+  },
   'AUD1000': { title: 'Usuario Creado (User Created)', category: 'User audit messages', severity: 'INFO', meaning: 'Se creó un nuevo usuario en Entrust IdentityGuard con su ID, estado (Active/Suspended) y DN/searchbase si usa LDAP (Manual oficial IG 13.0: User created).', rootCause: 'Aprovisionamiento automático vía LDAP/API o creación manual por operador.', remediation: 'Registro de auditoría nominal de ciclo de vida de identidades.' },
+  'AUD1002': { title: 'Usuario Actualizado (User Updated)', category: 'User audit messages', severity: 'INFO', meaning: 'Se actualizaron atributos, grupo, alias o estado de un usuario en Entrust IdentityGuard (AUD1002).', rootCause: 'Modificación de perfil ejecutada desde Consola Administrativa (puerto 8444) o flujo integrador API (puerto 8443).', remediation: 'Verificar si las actualizaciones críticas de grupo/estado corresponden a operadores humanos autorizados (Consola Admin 8444) o procesos automáticos.' },
   'AUD2000': { title: 'Tarjeta de Usuario Creada (User Card Created)', category: 'User card audit messages', severity: 'INFO', meaning: 'Se creó o aprovisionó una nueva tarjeta Grid para un usuario (Manual oficial IG 13.0).', rootCause: 'Enrolamiento o reposición de tarjeta de coordenadas Grid.', remediation: 'Registro de auditoría nominal.' },
+  'AUD3201': { title: 'Cambio de Metadatos de Contraseña (Password Metadata Changed)', category: 'Password audit messages', severity: 'INFO', meaning: 'Se actualizaron los metadatos, historial o fechas de expiración/cambio de contraseña de un usuario (AUD3201).', rootCause: 'Rotación de contraseña por usuario, operador de consola (8444) o sincronización vía canal API.', remediation: 'Auditar cambios administrativos ejecutados desde puerto 8444 fuera de ventana o masivos.' },
+  'AUD5105': {
+    title: 'Licencia de Transaction Verification con Soft Token Próxima a Vencer',
+    category: 'Licenciamiento (Soft Tokens / Transaction Verification)',
+    severity: 'WARN',
+    manualFile: 'IG_130_Admin_WebHelp/ig_admin/config_logging/transaction_verification_with_soft_tokens_license_audit_messages.htm',
+    meaning: 'La licencia de verificación de transacciones con Soft Tokens (Transaction Verification with Soft Tokens) se encuentra próxima a su fecha de expiración.',
+    rootCause: 'Proximidad del vencimiento de suscripción/licencia comercial de Transaction Verification with Soft Tokens.',
+    remediation: '1. Verificar fecha límite en la consola de Entrust IdentityGuard -> License Management.\n2. Gestionar la renovación del archivo de licencia con Entrust / canal autorizado.'
+  },
+  'AUD5106': {
+    title: 'Licencia de Transaction Verification con Soft Token Vencida (License Over Expiry)',
+    category: 'Licenciamiento (Soft Tokens / Transaction Verification)',
+    severity: 'ERROR',
+    manualFile: 'IG_130_Admin_WebHelp/ig_admin/config_logging/transaction_verification_with_soft_tokens_license_audit_messages.htm',
+    meaning: 'La licencia de verificación de transacciones con Soft Tokens superó su fecha de vencimiento configurada (Transaction Verification with Soft Tokens license is past expiry date).',
+    rootCause: 'Licencia de funcionalidad Transaction Verification with Soft Tokens caducada sin carga del archivo de renovación en el repositorio de IdentityGuard.',
+    remediation: '1. Revisar el módulo License Management en la consola de administración de IdentityGuard para validar el estado exacto de la licencia Soft Token.\n2. Solicitar e instalar el archivo de licencia renovado para evitar restricciones o bloqueos en operaciones de verificación de transacciones.'
+  },
   'AUD150': { title: 'Fallo de Conexión del Proxy de Repositorio al Servicio de Autenticación', category: 'Service audit messages', severity: 'ERROR', meaning: 'Entrust IdentityGuard no pudo conectarse al repositorio indicado en la URL registrada (Manual oficial IG 13.0, AUD150).', rootCause: 'Repositorio (BD/LDAP) caído, URL incorrecta o corte de red entre el servidor y el repositorio.', remediation: 'Verificar disponibilidad del repositorio y conectividad de red; revisar la URL configurada.' },
   'AUD154': { title: 'Pool de Conexiones al Repositorio Agotado', category: 'Service audit messages', severity: 'WARN', meaning: 'No se pudo obtener una conexión al repositorio desde el pool por agotamiento (Manual oficial IG 13.0, AUD154).', rootCause: 'Carga concurrente superior al tamaño máximo del pool o consultas lentas que retienen conexiones.', remediation: 'Revisar el tamaño máximo del pool y consultas colgadas; ampliar solo si la evidencia lo respalda.' },
   'AUD155': { title: 'Pool de Conexiones al Repositorio al 80% de Uso', category: 'Service audit messages', severity: 'WARN', meaning: 'El pool de conexiones al repositorio alcanzó el 80% de su capacidad (Manual oficial IG 13.0, AUD155).', rootCause: 'Aumento sostenido de autenticaciones concurrentes.', remediation: 'Monitorear el uso del pool y evaluar su ampliación antes de llegar al 100%.' },
@@ -1553,6 +1615,61 @@ class KnowledgeBase {
     return out;
   }
 
+  _synthesizeCustomDocDiagnosis(pdfEntry, activeDocVer = 'General') {
+    const code = String(pdfEntry.code || '').trim();
+    const pdfVer = pdfEntry.docVersion || activeDocVer || 'General';
+    const isPdf = /\.pdf($|#)/i.test(pdfEntry.manualFile || pdfEntry.sourceFile || '');
+    const kindBadge = isPdf ? 'PDF Oficial' : 'Documentación Técnica';
+    const shortLoc = isPdf
+      ? `Pág. ${pdfEntry.page || 1}`
+      : ((Number(pdfEntry.page || 1) > 1) ? `Secc. ${pdfEntry.page}` : 'Referencia Oficial');
+    const cleanText = (s) => String(s || '')
+      .replace(/\(?\b0x[0-9a-fA-F]+\b\)?/gi, '')
+      .replace(new RegExp(`^\\s*\\[?${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]?\\s*[:\\-|]*\\s*`, 'i'), '')
+      .replace(/\s*\|\s*/g, ' — ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+    const cleanTitle = cleanText(pdfEntry.title) || `Código Técnico [${code}]`;
+    const cleanDesc = cleanText(pdfEntry.description || pdfEntry.excerpt) || cleanTitle;
+
+    let rootCause = `Condición operacional reportada por Entrust IdentityGuard [${code}] conforme a ${cleanTitle}.`;
+    let remediation = `1. Correlacionar usuario, IP de origen y operación exacta en la trazabilidad del evento [${code}].\n2. Validar el estado de la credencial/parámetro correspondiente en Entrust IdentityGuard Admin (${pdfVer}).`;
+
+    if (/^5204/.test(code)) {
+      rootCause = `Excepción o validación fallida en ciclo de vida de autenticadores/tokens o políticas de verificación móvil (${code}).`;
+      remediation = `1. Validar estado de enrolamiento, activación y vigencia del autenticador asociado al usuario en IdentityGuard Admin.\n2. Confirmar conectividad con el servicio/política correspondiente según especificación oficial ${pdfVer}.`;
+    } else if (/^5205/.test(code)) {
+      rootCause = `Inconsistencia de estado, parámetro o búsqueda en el repositorio de identidades o validación de credencial (${code}).`;
+      remediation = `1. Comprobar que el identificador y prefijo de repositorio del usuario sean válidos y existan en LDAP/AD.\n2. Verificar política de grupo aplicable y reintentar la operación en consola administrativa.`;
+    } else if (/^5202/.test(code)) {
+      rootCause = `Fallo en sesión, contexto de API o proveedor de autenticación/token durante la validación (${code}).`;
+      remediation = `1. Validar consistencia de sesión/afinidad entre nodos del clúster y permisos de aplicación cliente.\n2. Revisar vigencia de credenciales y configuración del proveedor involucrado.`;
+    } else if (/^5206/.test(code)) {
+      rootCause = `Estado pendiente, restricción de enrolamiento o precondición no completada para el autenticador del usuario (${code}).`;
+      remediation = `1. Verificar en IdentityGuard Admin el estado actual de tarjetas Grid / tokens del usuario afectado.\n2. Completar la activación o restablecimiento requerido antes de reintentar autenticación.`;
+    }
+
+    return {
+      matched: true,
+      ruleId: `KB-${isPdf ? 'PDF' : 'DOC'}-${code}`,
+      title: `[${code}] ${cleanTitle}`,
+      category: `Documentación Oficial ${pdfVer}`,
+      severity: pdfEntry.severity || 'ERROR',
+      meaning: `Definición Oficial Entrust IdentityGuard (${pdfVer}): ${cleanDesc}`,
+      rootCause,
+      governanceControl: `Procedimiento Oficial ${pdfVer} (${code})`,
+      remediation,
+      riskLevel: pdfEntry.severity === 'ERROR' ? `Alto (Código Oficial ${pdfVer})` : `Informativo / Auditoría (${pdfVer})`,
+      manualVersion: `${kindBadge} ${pdfVer}: ${pdfEntry.sourceFile} (${shortLoc})`,
+      manualFile: pdfEntry.manualFile,
+      docVersion: pdfVer,
+      sourceType: pdfEntry.sourceType || (isPdf ? 'PDF_CUSTOM' : 'DOC_CUSTOM'),
+      sectionId: `sec-pdf-${code.toLowerCase()}`,
+      sectionTitle: `[${code}] ${cleanTitle}`
+    };
+  }
+
   _findVersionMatchedCustomEntry(cleanCode, targetDocVer) {
     if (!cleanCode || typeof window === 'undefined') return null;
     const ver = targetDocVer ? this._normalizeDocVersionLabel(targetDocVer) : this._detectActiveDocVersion();
@@ -1609,8 +1726,33 @@ class KnowledgeBase {
       }
     }
 
-    // 0. Búsqueda exacta e instantánea en el Catálogo de Precisión Oficial (estricto por versión del cliente + errors.html/PDF cargado)
+    // 0. Guardrails para trazas JDBC nominales vs errores reales de persistencia
     const cleanCode = (targetCode || (typeof this.extractErrorCodeFromText === 'function' ? this.extractErrorCodeFromText(searchText) : '') || '').trim();
+    if (/^(?:JdbcCardRepository|JDBCCARDREPOSITORY)$/i.test(cleanCode)) {
+      const hasRealErr = /(?:SQLException|ORA-\d{4,5}|error|fail|exception|crit|fatal|decode\s+error|corrupt|timeout|blobaccess.*fail)/i.test(searchText)
+        && !/\(\s*0\s+fallos?\s*\)|0\s+fail/i.test(searchText);
+      if (!hasRealErr) {
+        return {
+          matched: true,
+          ruleId: 'KB-EXACT-JDBCCARD-NOMINAL',
+          title: '[JdbcCardRepository] Operación Nominal de Repositorio JDBC de Tarjetas Grid',
+          category: 'Base de Datos Oracle / Repositorio JDBC',
+          severity: 'INFO',
+          meaning: 'Trazas operativas nominales de lectura/actualización en JdbcCardRepository (0 errores de persistencia SQL/BLOB registrados).',
+          rootCause: 'Actividad estándar del repositorio JDBC sobre tablas de tarjetas Grid hacia Oracle DB sin fallos.',
+          governanceControl: 'Repositorio JDBC saludable (0 SQLException / ORA- / errores BLOB).',
+          remediation: 'No requiere acción; operación nominal de base de datos JDBC confirmada en 0 fallos.',
+          riskLevel: 'Nominal / Auditoría',
+          manualVersion: activeVersionLabel,
+          manualFile: this.resolveVersionedManualPath('IG_130_Admin_WebHelp/ig_admin/usingpropeditor/jdbc_database_settings.htm', activeDocVer),
+          docVersion: activeDocVer,
+          sectionId: 'sec-jdbccardrepository-info',
+          sectionTitle: 'Operación Nominal JDBC [JdbcCardRepository]'
+        };
+      }
+    }
+
+    // 0. Búsqueda exacta e instantánea en el Catálogo de Precisión Oficial (estricto por versión del cliente + errors.html/PDF cargado)
     const officialAudCatalog = (typeof window !== 'undefined' && window.ENTRUST_OFFICIAL_AUD_MANUAL_CATALOG) ? window.ENTRUST_OFFICIAL_AUD_MANUAL_CATALOG : {};
     const officialAudMeta = cleanCode ? officialAudCatalog[cleanCode.toUpperCase()] : null;
     const matchingCustom = cleanCode ? this._findVersionMatchedCustomEntry(cleanCode, activeDocVer) : null;
@@ -1619,8 +1761,9 @@ class KnowledgeBase {
       const rawManual = entry.manualFile || (officialAudMeta ? officialAudMeta.manualFile : null);
       const resolvedManual = this.resolveVersionedManualPath(rawManual, activeDocVer);
       const customRef = matchingCustom ? matchingCustom.manualFile : null;
-      const customNote = matchingCustom
-        ? `\n📄 Referencia en ${matchingCustom.sourceFile} [${matchingCustom.docVersion || activeDocVer}]: ${matchingCustom.excerpt}`
+      const customCleanDesc = matchingCustom ? String(matchingCustom.description || matchingCustom.excerpt || '').replace(/\b0x[0-9a-fA-F]+\b/gi, '').trim() : '';
+      const customNote = (matchingCustom && customCleanDesc)
+        ? `\nRef. Oficial [${matchingCustom.docVersion || activeDocVer}]: ${customCleanDesc}`
         : '';
       return {
         matched: true,
@@ -1630,7 +1773,7 @@ class KnowledgeBase {
         severity: entry.severity,
         meaning: this._adaptTextToDocVersion(entry.meaning, activeDocVer) + customNote,
         rootCause: this._adaptTextToDocVersion(entry.rootCause, activeDocVer),
-        governanceControl: this._adaptTextToDocVersion(entry.governanceControl || entry.remediation, activeDocVer) + (customRef ? ` | Manual subido: ${customRef}` : ''),
+        governanceControl: this._adaptTextToDocVersion(entry.governanceControl || entry.remediation, activeDocVer) + (customRef ? ` | Ref: ${customRef}` : ''),
         remediation: this._adaptTextToDocVersion(entry.remediation, activeDocVer),
         riskLevel: entry.severity === 'CRITICAL' ? 'Crítico (P1)' : (entry.severity === 'ERROR' ? 'Alto (P2)' : (entry.severity === 'WARN' ? 'Medio (Advertencia)' : 'Nominal / Auditoría')),
         manualVersion: activeVersionLabel,
@@ -1644,42 +1787,10 @@ class KnowledgeBase {
       };
     }
 
-    // 0.5 Búsqueda exacta en códigos extraídos literalmente de PDFs/HTML cargados (estricto: solo activeDocVer o General)
-    const pdfEntry = matchingCustom;
-    if (pdfEntry) {
-      const pdfVer = pdfEntry.docVersion || 'General';
-      const isPdf = /\.pdf($|#)/i.test(pdfEntry.manualFile || pdfEntry.sourceFile || '');
-      const kindNoun = isPdf ? 'PDF oficial' : 'documento técnico';
-      const kindBadge = isPdf ? 'PDF Oficial' : 'Documento';
-      const locLabel = isPdf
-        ? `página ${pdfEntry.page || 1}`
-        : ((Number(pdfEntry.page || 1) > 1) ? `sección ${pdfEntry.page}` : 'referencia oficial');
-      const shortLoc = isPdf
-        ? `Pág. ${pdfEntry.page || 1}`
-        : ((Number(pdfEntry.page || 1) > 1) ? `Secc. ${pdfEntry.page}` : 'HTML/Doc');
-      return {
-        matched: true,
-        ruleId: `KB-${isPdf ? 'PDF' : 'DOC'}-${pdfEntry.code}`,
-        title: `[${pdfEntry.code}] ${pdfEntry.title}`,
-        category: `Documentación ${isPdf ? 'PDF' : 'HTML/Doc'} ${pdfVer} (${pdfEntry.sourceFile})`,
-        severity: pdfEntry.severity || 'ERROR',
-        meaning: `Extracto literal del ${kindNoun} [${pdfVer}] "${pdfEntry.sourceFile}" (${shortLoc}): ${pdfEntry.excerpt}`,
-        rootCause: `Consulte el contexto completo en ${pdfEntry.sourceFile} (${pdfVer}), ${locLabel}.`,
-        governanceControl: `Abrir ${kindNoun}: ${pdfEntry.manualFile}`,
-        remediation: `Abrir el manual "${pdfEntry.sourceFile}" (${pdfVer}) en ${locLabel} desde el visor integrado para aplicar el procedimiento del fabricante.`,
-        riskLevel: pdfEntry.severity === 'ERROR' ? `Alto (Documentado en ${kindBadge} ${pdfVer})` : `Informativo / Auditoría (${kindBadge} ${pdfVer})`,
-        manualVersion: `${kindBadge} ${pdfVer}: ${pdfEntry.sourceFile} (${shortLoc})`,
-        manualFile: pdfEntry.manualFile,
-        docVersion: pdfVer,
-        sourceType: pdfEntry.sourceType || (isPdf ? 'PDF_CUSTOM' : 'DOC_CUSTOM'),
-        sectionId: `sec-pdf-${pdfEntry.code.toLowerCase()}`,
-        sectionTitle: `${kindBadge} ${pdfVer} [${pdfEntry.code}]: ${pdfEntry.title}`
-      };
-    }
-
-    // 1. Si el usuario cargó manuales específicos para la versión activa (v11, v12, v13), buscar primero en las reglas de esa versión
-    if (targetCode) {
-      const specRuleVersion = this.rules.find(r => (r.manualVersion === activeVersionKey || r.manualVersion === activeVersionLabel) && (r.id === `KB-ENTRUST-${targetCode}` || (r.pattern && r.pattern.test(`[${targetCode}]`))));
+    // 1. Si el usuario cargó reglas específicas en this.rules para la versión activa o código exacto, evaluarlas ANTES del extracto crudo HTML/PDF
+    if (cleanCode) {
+      const codeBoundaryRe = new RegExp(`(?:^|[^0-9A-Za-z])${cleanCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^0-9A-Za-z])`, 'i');
+      const specRuleVersion = this.rules.find(r => (r.manualVersion === activeVersionKey || r.manualVersion === activeVersionLabel) && (r.id === `KB-ENTRUST-${cleanCode}` || (r.pattern && (r.pattern.test(`[${cleanCode}]`) || codeBoundaryRe.test(r.title || '')))));
       if (specRuleVersion) {
         return {
           matched: true,
@@ -1693,12 +1804,14 @@ class KnowledgeBase {
           remediation: specRuleVersion.remediation,
           riskLevel: specRuleVersion.riskLevel,
           manualVersion: activeVersionLabel,
+          manualFile: matchingCustom ? matchingCustom.manualFile : null,
+          customDocRef: matchingCustom ? matchingCustom.manualFile : null,
           sectionId: specRuleVersion.sectionId,
           sectionTitle: specRuleVersion.sectionTitle
         };
       }
 
-      const specRule = this.rules.find(r => r.id === `KB-ENTRUST-${targetCode}` || (r.pattern && r.pattern.test(`[${targetCode}]`)));
+      const specRule = this.rules.find(r => r.id === `KB-ENTRUST-${cleanCode}` || (r.pattern && r.pattern.test(`[${cleanCode}]`)));
       if (specRule) {
         return {
           matched: true,
@@ -1712,10 +1825,18 @@ class KnowledgeBase {
           remediation: specRule.remediation,
           riskLevel: specRule.riskLevel,
           manualVersion: activeVersionLabel,
+          manualFile: matchingCustom ? matchingCustom.manualFile : null,
+          customDocRef: matchingCustom ? matchingCustom.manualFile : null,
           sectionId: specRule.sectionId,
           sectionTitle: specRule.sectionTitle
         };
       }
+    }
+
+    // 1.5 Síntesis ejecutiva limpia para códigos presentes únicamente en PDF/HTML oficiales (ej. IG_errors.html)
+    const pdfEntry = matchingCustom;
+    if (pdfEntry) {
+      return this._synthesizeCustomDocDiagnosis(pdfEntry, activeDocVer);
     }
 
     // 2. Buscar en todas las reglas cargadas en memoria
@@ -2144,7 +2265,7 @@ journalctl -u wso2am -n 50 --no-pager`;
     if (/(?:ClientAbortException|Broken pipe|Connection reset by peer)/i.test(text)) return 'TOMCAT_CLIENT_ABORT';
     if (/(?:OutOfMemoryError|Java heap space|GC overhead limit exceeded)/i.test(text)) return 'JVM_OOM';
     if (/(?:SSLHandshakeException|PKIX path building failed|SunCertPathBuilderException|KeyStoreException)/i.test(text)) return 'TOMCAT_SSL_TLS';
-    if (/(?:SQLException|HikariPool|BasicDataSource|JdbcCardRepository)/i.test(text)) return 'JDBC_SQL_EXCEPTION';
+    if (/(?:SQLException|HikariPool|BasicDataSource)/i.test(text) || (/(?:JdbcCardRepository|BlobAccess)/i.test(text) && /(?:error|exception|fail|decode|corrupt|timeout|ora-)/i.test(text))) return 'JDBC_SQL_EXCEPTION';
     if (/(?:LDAPException|javax\.naming\.CommunicationException)/i.test(text)) return 'TOMCAT_LDAP_ERROR';
     return null;
   }

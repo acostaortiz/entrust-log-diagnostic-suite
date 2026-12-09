@@ -38,7 +38,7 @@
         <div>
           <div class="brand-subtitle" style="display:flex; align-items:center; gap:8px;">
             <span>Suite de Diagnóstico — Entrust IdentityGuard OnPremise</span>
-            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.17.2 (Build 625)</span>
+            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.18.0 (Build 626)</span>
           </div>
         </div>
       </div>
@@ -60,6 +60,7 @@
           <button class="btn btn-primary" id="btn-open-engineer-modal" onclick="document.getElementById('engineer-modal').classList.add('active'); if(window.renderRegisteredEngineersList) window.renderRegisteredEngineersList();" style="padding:5px 12px; font-size:0.75rem; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;" title="Gestionar perfiles de ingenieros y firmas">+ Ingeniero</button>
         </div>
 
+        <button class="theme-toggle-btn" id="btn-toggle-pii-mask" style="white-space:nowrap;" title="Activar/Desactivar Anonimización PII (GDPR / SUDEBAN)">🛡️ Anonimizar PII</button>
         <button class="theme-toggle-btn" id="btn-toggle-theme" style="white-space:nowrap;" title="Cambiar entre Modo Claro y Oscuro">Modo Claro / Oscuro</button>
       </div>
     </div>
@@ -435,6 +436,7 @@
           </div>
         </div>
       </div>
+      <div id="operational-telemetry-overview-grid" style="margin-top:16px;"></div>
     </div>
 
     <!-- 1.5 PESTAÑA: CENSO & TRAZABILIDAD DE USUARIOS (POBLACIÓN 3M+) -->
@@ -1789,11 +1791,11 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
   <script src="js/pptxgen.bundle.js" defer></script>
   <script src="js/topology-engine.js?v=550.0"></script>
   <script src="js/aud-official-catalog.js?v=609.0"></script>
-  <script src="js/kb-database.js?v=624.0"></script>
+  <script src="js/kb-database.js?v=626.0"></script>
   <script src="js/manuals-engine.js?v=612.0"></script>
   <script src="js/log-parser.js?v=624.0"></script>
   <script src="js/storage-engine.js?v=615.0"></script>
-    <script src="js/threat-radar.js?v=623.0"></script>
+    <script src="js/threat-radar.js?v=626.0"></script>
   <script src="js/remediation-engine.js?v=623.0"></script>
   <script src="js/notes-engine.js?v=623.0"></script>
   <script src="js/copilot-engine.js?v=617.0"></script>
@@ -1803,10 +1805,10 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
 
   <script src="js/cert-auditor.js?v=623.0"></script>
   <script src="js/syslog-collector.js?v=550.0"></script>
-  <script src="js/user-trace-report.js?v=623.0"></script>
+  <script src="js/user-trace-report.js?v=626.0"></script>
   <script src="js/crypto-auditor.js?v=550.0"></script>
   <script src="js/pcap-analyzer.js?v=608.0"></script>
-  <script src="js/app.js?v=625.0"></script>
+  <script src="js/app.js?v=626.0"></script>
 
 
   <!-- MODAL UNIVERSAL: INSPECTOR FORENSE DE CÓDIGOS, PATRONES Y EXTRACCIÓN DIRECTA -->

@@ -23,10 +23,15 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
 (function(window) {
   'use strict';
 
+  const _maskUser = (u) => (typeof window.maskPiiUser === 'function' ? window.maskPiiUser(u) : String(u ?? ''));
+  const _maskText = (t) => (typeof window.maskPiiText === 'function' ? window.maskPiiText(t) : String(t ?? ''));
+  const _isPiiOn = () => (typeof window.isPiiMaskEnabled === 'function' ? window.isPiiMaskEnabled() : false);
+
   const UserTraceReport = {
     selectedUsers: new Set(),
     cachedStats: {},
     activeFilterTab: 'all', // 'all', 'errors', 'success'
+    activeChannelFilter: 'all', // 'all', 'personas', 'empresas', 'mia', 'sin_prefijo'
 
     init() {
       this.bindEvents();
@@ -681,7 +686,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           <label class="user-trace-checkbox-item ${isChecked ? 'selected' : ''}" style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px; border-radius:6px; margin-bottom:4px; cursor:pointer; background:${isChecked ? 'rgba(2,132,199,0.12)' : 'var(--bg-primary)'}; border:1px solid ${isChecked ? '#0284c7' : 'var(--border-color)'}; font-size:0.8rem;">
             <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
               <input type="checkbox" value="${escapeHtml(u.username)}" ${isChecked ? 'checked' : ''} onchange="window.UserTraceReport.toggleUser('${escapeHtml(u.username)}', this.checked)" style="cursor:pointer;">
-              <span style="font-weight:700; color:var(--text-main); font-family:'JetBrains Mono', monospace;">${escapeHtml(u.username)}</span>
+              <span style="font-weight:700; color:var(--text-main); font-family:'JetBrains Mono', monospace;">${escapeHtml(_maskUser(u.username))}</span>
             </div>
             <div style="display:flex; align-items:center; gap:6px;">
               <span style="font-size:0.7rem; color:var(--text-muted);">${u.totalEvents.toLocaleString()} txs</span>
@@ -882,7 +887,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         userRowsHtml += `
           <tr style="border-bottom:1px solid #e2e8f0; background:${idx % 2 === 0 ? '#fff' : '#f8fafc'};">
             <td style="padding:8px 10px; font-family:'JetBrains Mono', monospace; font-weight:bold; color:#0284c7;">
-              ${escapeHtml(u.username)}<br>
+              ${escapeHtml(_maskUser(u.username))}<br>
               <span style="font-size:0.66rem; color:#64748b; font-weight:normal;">IP: ${escapeHtml(ipsStr)}</span>
             </td>
             <td style="padding:8px 10px; text-align:center; font-weight:700;">${u.totalEvents.toLocaleString()}</td>
@@ -891,7 +896,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
             <td style="padding:8px 10px; text-align:center;">${statusBadge}</td>
             <td style="padding:8px 10px; font-size:0.72rem;">
               <strong style="color:#0f172a;">${escapeHtml(u.patternCategory || 'Operación Nominal')}</strong><br>
-              <span style="font-family:monospace; font-size:0.68rem; color:#0284c7;">${escapeHtml(seqSummary)}</span>
+              <span style="font-family:monospace; font-size:0.68rem; color:#0284c7;">${escapeHtml(_maskText(seqSummary))}</span>
             </td>
             <td style="padding:8px 10px; font-size:0.72rem;">
               ${topCodes || '<span style="color:#94a3b8;">Sin códigos de error</span>'}<br>
@@ -918,7 +923,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         const bDiag = window.getBilingualDiagnosticGlobal ? window.getBilingualDiagnosticGlobal(diag, code, diag.category, isEn) : diag;
         const isAud = code.startsWith('AUD');
         const isErr = diag.severity === 'CRITICAL' || diag.severity === 'ERROR';
-        const codeUsers = (codeUsersLookup[code] || []).slice(0, 6).map(cu => `<code style="background:#e0f2fe; color:#0369a1; padding:1px 4px; border-radius:3px; font-size:0.66rem;">${escapeHtml(cu.user)}(${cu.count}x)</code>`).join(' ');
+        const codeUsers = (codeUsersLookup[code] || []).slice(0, 6).map(cu => `<code style="background:#e0f2fe; color:#0369a1; padding:1px 4px; border-radius:3px; font-size:0.66rem;">${escapeHtml(_maskUser(cu.user))}(${cu.count}x)</code>`).join(' ');
 
         codesRowsHtml += `
           <tr style="border-bottom:1px solid #e2e8f0; background:${idx % 2 === 0 ? '#fff' : '#f8fafc'};">
@@ -1234,8 +1239,10 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         const searchEl = document.getElementById('tab-user-search-input');
         const qVal = searchEl ? (searchEl.value || '').trim() : '';
         const fltVal = this.activeTabFilter || 'all';
+        const chVal = this.activeChannelFilter || 'all';
+        const piiVal = _isPiiOn() ? '1' : '0';
         const serverVal = document.getElementById('filter-server-select')?.value || 'ALL';
-        const exportUrl = `/api/users-export?client=${encodeURIComponent(activeClient?.name || '')}&filter=${encodeURIComponent(fltVal)}&q=${encodeURIComponent(qVal)}&server=${encodeURIComponent(serverVal)}`;
+        const exportUrl = `/api/users-export?client=${encodeURIComponent(activeClient?.name || '')}&filter=${encodeURIComponent(fltVal)}&channel=${encodeURIComponent(chVal)}&q=${encodeURIComponent(qVal)}&server=${encodeURIComponent(serverVal)}&maskPii=${piiVal}`;
         try {
           const res = await fetch(exportUrl);
           const ctype = (res.headers.get('content-type') || '').toLowerCase();
@@ -1289,14 +1296,14 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         else if (u.errors > 0 && !u.rootCause) rootCauseDesc = 'Rechazo de credenciales o conflicto de autenticación';
 
         csv += [
-          csvCell(u.username),
+          csvCell(_maskUser(u.username)),
           u.totalEvents,
           u.successes,
           u.errors,
           `${errPct}%`,
           csvCell(stateStr),
           csvCell(patCat),
-          csvCell(patSeq),
+          csvCell(_maskText(patSeq)),
           csvCell(u.firstTimestamp || ''),
           csvCell(u.lastTimestamp || ''),
           csvCell(ipsStr),
@@ -1341,6 +1348,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         const params = new URLSearchParams();
         params.set('client', clientName);
         if (serverVal && serverVal !== 'ALL') params.set('server', serverVal);
+        params.set('maskPii', _isPiiOn() ? '1' : '0');
         if (usersArr.length === 1) {
           params.set('user', usersArr[0]);
         } else if (usersArr.length > 1 && usersArr.length <= 150) {
@@ -1352,7 +1360,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         }
 
         const safeUserSlug = usersArr.length === 1
-          ? usersArr[0].replace(/[^a-zA-Z0-9_.-]+/g, '_').slice(0, 48)
+          ? _maskUser(usersArr[0]).replace(/[^a-zA-Z0-9_.-]+/g, '_').slice(0, 48)
           : '';
         const outFilename = safeUserSlug
           ? `Trazas_Usuario_${safeUserSlug}_${dateStamp}.csv`
@@ -1503,6 +1511,9 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           const data = await res.json();
           if (data && data.status === 'ready') {
             this.forensicMatrixData = data;
+            if (typeof window !== 'undefined' && typeof window.renderOperationalTelemetryOverviewGlobal === 'function') {
+              window.renderOperationalTelemetryOverviewGlobal(data);
+            }
             if (typeof window !== 'undefined' && window.threatRadarEngine && window.appState && (window.appState.logs || []).length > 0) {
               const radarLogs = window.appState.filteredLogs || window.appState.logs;
               window.threatRadarEngine.render('threat-radar-overview-container', radarLogs);
@@ -1510,6 +1521,9 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
             }
           } else if (data && data.status === 'empty') {
             this.forensicMatrixData = null;
+            if (typeof window !== 'undefined' && typeof window.renderOperationalTelemetryOverviewGlobal === 'function') {
+              window.renderOperationalTelemetryOverviewGlobal(null);
+            }
           }
         }
       } catch (e) {
@@ -1743,7 +1757,16 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
       const totalUsers = fm ? (fm.uniqueValidUsers ?? allUsers.length) : Math.max(allUsers.length, st?.globalStreamMetrics?.totalUniqueUsers || 0);
       const errorUsers = fm ? (fm.usersWithErrors ?? allUsers.filter(u => u.errors > 0 || u.isLocked).length) : allUsers.filter(u => u.errors > 0 || u.isLocked).length;
       const successUsers = fm ? (fm.usersClean ?? Math.max(0, totalUsers - errorUsers)) : allUsers.filter(u => u.errors === 0 && !u.isLocked).length;
-      const lockedUsers = allUsers.filter(u => u.isLocked).length;
+      const lockedUsers = (fm && typeof fm.activeLockedUsers === 'number')
+        ? fm.activeLockedUsers
+        : allUsers.filter(u => u.isLocked).length;
+      const recoveredLockedUsers = (fm && typeof fm.recoveredLockedUsers === 'number')
+        ? fm.recoveredLockedUsers
+        : allUsers.filter(u => u.hadHistoricalLock && !u.isLocked).length;
+      const noPrefixUsersCount = Number(
+        fm?.channelTelemetry?.unprefixed5205003?.uniqueUsers
+        ?? allUsers.filter(u => !String(u.username || '').includes('/')).length
+      );
       const totalTxs = fm ? (fm.totalLogs || 0) : (st?.globalStreamMetrics?.totalLogs || allUsers.reduce((acc, u) => acc + (u.totalEvents || 0), 0));
 
       const patternClusters = (fm && fm.patternClusters && fm.patternClusters.length > 0) ? fm.patternClusters : localFallback.patternClusters;
@@ -1814,7 +1837,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
             <div style="background:var(--bg-primary); border:1px solid var(--border-color); border-left:4px solid #ef4444; padding:12px 14px; border-radius:8px;">
               <div style="font-size:0.7rem; text-transform:uppercase; color:var(--text-muted); font-weight:700;">Usuarios con Errores</div>
               <div style="font-size:1.5rem; font-weight:800; color:#ef4444; font-family:'JetBrains Mono', monospace; margin-top:2px;">${errorUsers.toLocaleString()}</div>
-              <div style="font-size:0.7rem; color:#ef4444; font-weight:600; margin-top:2px;">${lockedUsers.toLocaleString()} cuentas con bloqueo detectado</div>
+              <div style="font-size:0.7rem; color:#ef4444; font-weight:600; margin-top:2px;">${lockedUsers.toLocaleString()} bloqueo activo (${recoveredLockedUsers.toLocaleString()} recuperados)</div>
             </div>
 
             <div style="background:var(--bg-primary); border:1px solid var(--border-color); border-left:4px solid #10b981; padding:12px 14px; border-radius:8px;">
@@ -1917,6 +1940,15 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
               <button class="btn" onclick="window.UserTraceReport.selectTabFilter('all')" id="btn-tab-filter-all" style="background:${this.activeTabFilter === 'all' ? '#0284c7' : 'var(--bg-secondary)'}; color:${this.activeTabFilter === 'all' ? '#fff' : 'var(--text-muted)'}; font-size:0.7rem; font-weight:700; padding:4px 8px; border-radius:4px; border:none; cursor:pointer;">Todos (${totalUsers.toLocaleString()})</button>
               <button class="btn" onclick="window.UserTraceReport.selectTabFilter('errors')" id="btn-tab-filter-errors" style="background:${this.activeTabFilter === 'errors' ? '#ef4444' : 'rgba(239,68,68,0.12)'}; border:1px solid #ef4444; color:${this.activeTabFilter === 'errors' ? '#fff' : '#ef4444'}; font-size:0.7rem; font-weight:700; padding:4px 8px; border-radius:4px; cursor:pointer;">🚨 Con Fallas (${errorUsers.toLocaleString()})</button>
               <button class="btn" onclick="window.UserTraceReport.selectTabFilter('success')" id="btn-tab-filter-success" style="background:${this.activeTabFilter === 'success' ? '#10b981' : 'rgba(16,185,129,0.12)'}; border:1px solid #10b981; color:${this.activeTabFilter === 'success' ? '#fff' : '#10b981'}; font-size:0.7rem; font-weight:700; padding:4px 8px; border-radius:4px; cursor:pointer;">✅ Limpios (${successUsers.toLocaleString()})</button>
+              <button class="btn" onclick="window.UserTraceReport.selectTabFilter('locked')" id="btn-tab-filter-locked" style="background:${this.activeTabFilter === 'locked' ? '#e11d48' : 'rgba(225,29,72,0.12)'}; border:1px solid #e11d48; color:${this.activeTabFilter === 'locked' ? '#fff' : '#e11d48'}; font-size:0.7rem; font-weight:700; padding:4px 8px; border-radius:4px; cursor:pointer;">🔒 Bloqueados (${lockedUsers.toLocaleString()})</button>
+              <button class="btn" onclick="window.UserTraceReport.selectTabFilter('no_prefix')" id="btn-tab-filter-noprefix" style="background:${this.activeTabFilter === 'no_prefix' ? '#d97706' : 'rgba(245,158,11,0.12)'}; border:1px solid #f59e0b; color:${this.activeTabFilter === 'no_prefix' ? '#fff' : '#d97706'}; font-size:0.7rem; font-weight:700; padding:4px 8px; border-radius:4px; cursor:pointer;">⚠️ Sin Prefijo (${noPrefixUsersCount.toLocaleString()})</button>
+              <select id="tab-user-channel-select" onchange="window.UserTraceReport.selectTabChannel(this.value)" style="width:100%; margin-top:4px; font-size:0.74rem; padding:4px 8px; border-radius:5px; border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-main); font-weight:700;">
+                <option value="all" ${(this.activeChannelFilter || 'all') === 'all' ? 'selected' : ''}>🌐 Todos los Canales</option>
+                <option value="personas" ${this.activeChannelFilter === 'personas' ? 'selected' : ''}>🏦 Banca Personas (bancomercantil/)</option>
+                <option value="empresas" ${this.activeChannelFilter === 'empresas' ? 'selected' : ''}>🏢 Banca Empresas / Jurídico (GR-juridico/)</option>
+                <option value="mia" ${this.activeChannelFilter === 'mia' ? 'selected' : ''}>📱 MIA / Servicios (MIAPRO)</option>
+                <option value="sin_prefijo" ${this.activeChannelFilter === 'sin_prefijo' ? 'selected' : ''}>⚠️ Sin Prefijo de Grupo (5205003)</option>
+              </select>
             </div>
 
             <div style="font-size:0.74rem; font-weight:700; color:var(--text-muted); margin-top:2px;">${directorySubtitle}</div>
@@ -1928,7 +1960,15 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         </div>
       `;
 
-      this.renderTabUserList();
+      const needInitServerSearch = (
+        (this.activeTabFilter === 'locked' || this.activeTabFilter === 'no_prefix' || (this.activeChannelFilter && this.activeChannelFilter !== 'all'))
+        && this.forensicMatrixData && this.forensicMatrixData.activeDb
+      );
+      if (needInitServerSearch) {
+        this.filterTabUserList(document.getElementById('tab-user-search-input')?.value || '');
+      } else {
+        this.renderTabUserList();
+      }
       if (allUsers.length > 0) {
         this.renderTabUserDetail(this.activeTabSelectedUser || allUsers[0].username);
       } else {
@@ -1950,8 +1990,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         const hasErr = cl.errorEvents > 0;
         const borderCol = hasErr ? '#ef4444' : '#10b981';
         const samplePills = (cl.sampleUsers || []).map(su => `
-          <button onclick="window.UserTraceReport.switchSubView('users', '${escapeHtml(su.user)}')" style="background:var(--bg-secondary); border:1px solid var(--border-color); color:var(--text-main); border-radius:6px; padding:3px 8px; font-size:0.73rem; font-family:'JetBrains Mono', monospace; cursor:pointer; font-weight:700;" title="Abrir patrón detallado de ${escapeHtml(su.user)}">
-            👤 ${escapeHtml(su.user)} <span style="color:${su.errors > 0 ? '#ef4444' : '#10b981'};">(${su.total} reqs / ${su.errors} err)</span>
+          <button onclick="window.UserTraceReport.switchSubView('users', '${escapeHtml(su.user)}')" style="background:var(--bg-secondary); border:1px solid var(--border-color); color:var(--text-main); border-radius:6px; padding:3px 8px; font-size:0.73rem; font-family:'JetBrains Mono', monospace; cursor:pointer; font-weight:700;" title="Abrir patrón detallado de ${escapeHtml(_maskUser(su.user))}">
+            👤 ${escapeHtml(_maskUser(su.user))} <span style="color:${su.errors > 0 ? '#ef4444' : '#10b981'};">(${su.total} reqs / ${su.errors} err)</span>
           </button>
         `).join(' ');
 
@@ -2032,8 +2072,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           const topCodeUsers = allCodeUsers.slice(0, 60);
           const restCodeUsers = allCodeUsers.slice(60);
           const renderUserPill = (u) => `
-            <button onclick="window.UserTraceReport.switchSubView('users', '${escapeHtml(u.user)}')" style="background:var(--bg-secondary); border:1px solid var(--border-color); color:var(--text-main); padding:4px 9px; border-radius:6px; font-size:0.73rem; font-family:'JetBrains Mono', monospace; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Ver patrón de solicitudes de ${escapeHtml(u.user)}">
-              <strong>${escapeHtml(u.user)}</strong>
+            <button onclick="window.UserTraceReport.switchSubView('users', '${escapeHtml(u.user)}')" style="background:var(--bg-secondary); border:1px solid var(--border-color); color:var(--text-main); padding:4px 9px; border-radius:6px; font-size:0.73rem; font-family:'JetBrains Mono', monospace; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Ver patrón de solicitudes de ${escapeHtml(_maskUser(u.user))}">
+              <strong>${escapeHtml(_maskUser(u.user))}</strong>
               <span style="background:${u.errors > 0 ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.16)'}; color:${u.errors > 0 ? '#ef4444' : '#10b981'}; padding:1px 5px; border-radius:4px; font-weight:800;">${u.count} int.</span>
             </button>
           `;
@@ -2371,7 +2411,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         html += `
           <div class="tab-user-list-item" data-username="${escapeHtml(u.username)}" data-pattern="${escapeHtml(patShort + ' ' + codesSearch)}" onclick="window.UserTraceReport.renderTabUserDetail(this.getAttribute('data-username'))" style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-radius:6px; cursor:pointer; background:${isSelected ? 'rgba(2,132,199,0.18)' : 'var(--bg-secondary)'}; border:1px solid ${isSelected ? '#0284c7' : 'var(--border-color)'}; margin-bottom:2px; transition:all 0.15s ease;">
             <div style="overflow:hidden; padding-right:6px;">
-              <div style="font-weight:700; color:var(--text-main); font-size:0.82rem; font-family:'JetBrains Mono', monospace; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(u.username)}</div>
+              <div style="font-weight:700; color:var(--text-main); font-size:0.82rem; font-family:'JetBrains Mono', monospace; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(_maskUser(u.username))}</div>
               <div style="font-size:0.69rem; color:var(--text-muted); margin-top:2px;">${u.totalEvents.toLocaleString()} solicitudes • ${escapeHtml(patShort.slice(0, 28))}</div>
             </div>
             <div style="flex-shrink:0;">${badge}</div>
@@ -2382,23 +2422,61 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
       container.innerHTML = html;
     },
 
+    _matchesChannelFilter(username, channelKey) {
+      const ch = (channelKey || 'all').toLowerCase();
+      if (ch === 'all') return true;
+      const uname = String(username || '');
+      const low = uname.toLowerCase();
+      if (ch === 'personas') return low.startsWith('bancomercantil/') || /^bmapiuser\d+$/i.test(uname);
+      if (ch === 'empresas') return low.startsWith('gr-juridico/') || low === 'user_mele';
+      if (ch === 'mia') return low.includes('miapro');
+      if (ch === 'sin_prefijo') return !uname.includes('/') && !/^bmapiuser\d+$|^user_mele$|^miapro$/i.test(uname);
+      return low.includes(ch);
+    },
+
     selectTabFilter(type) {
-      this.activeTabFilter = type;
+      this.activeTabFilter = type || 'all';
       const bAll = document.getElementById('btn-tab-filter-all');
       const bErr = document.getElementById('btn-tab-filter-errors');
       const bSuc = document.getElementById('btn-tab-filter-success');
-      
-      if (bAll) { bAll.style.background = type === 'all' ? '#0284c7' : 'var(--bg-secondary)'; bAll.style.color = type === 'all' ? '#fff' : 'var(--text-muted)'; }
-      if (bErr) { bErr.style.background = type === 'errors' ? '#ef4444' : 'rgba(239,68,68,0.12)'; bErr.style.color = type === 'errors' ? '#fff' : '#ef4444'; }
-      if (bSuc) { bSuc.style.background = type === 'success' ? '#10b981' : 'rgba(16,185,129,0.12)'; bSuc.style.color = type === 'success' ? '#fff' : '#10b981'; }
+      const bLck = document.getElementById('btn-tab-filter-locked');
+      const bNoP = document.getElementById('btn-tab-filter-noprefix');
+
+      if (bAll) { bAll.style.background = this.activeTabFilter === 'all' ? '#0284c7' : 'var(--bg-secondary)'; bAll.style.color = this.activeTabFilter === 'all' ? '#fff' : 'var(--text-muted)'; }
+      if (bErr) { bErr.style.background = this.activeTabFilter === 'errors' ? '#ef4444' : 'rgba(239,68,68,0.12)'; bErr.style.color = this.activeTabFilter === 'errors' ? '#fff' : '#ef4444'; }
+      if (bSuc) { bSuc.style.background = this.activeTabFilter === 'success' ? '#10b981' : 'rgba(16,185,129,0.12)'; bSuc.style.color = this.activeTabFilter === 'success' ? '#fff' : '#10b981'; }
+      if (bLck) { bLck.style.background = this.activeTabFilter === 'locked' ? '#e11d48' : 'rgba(225,29,72,0.12)'; bLck.style.color = this.activeTabFilter === 'locked' ? '#fff' : '#e11d48'; }
+      if (bNoP) { bNoP.style.background = this.activeTabFilter === 'no_prefix' ? '#d97706' : 'rgba(245,158,11,0.12)'; bNoP.style.color = this.activeTabFilter === 'no_prefix' ? '#fff' : '#d97706'; }
 
       const searchEl = document.getElementById('tab-user-search-input');
       const qVal = searchEl ? searchEl.value.trim() : '';
-      if (qVal.length >= 2 && this.forensicMatrixData && this.forensicMatrixData.activeDb) {
+      const chVal = this.activeChannelFilter || 'all';
+      const needServerSearch = qVal.length >= 2 || this.activeTabFilter === 'locked' || this.activeTabFilter === 'no_prefix' || chVal !== 'all';
+      if (needServerSearch && this.forensicMatrixData && this.forensicMatrixData.activeDb) {
         this.filterTabUserList(qVal);
       } else {
         this.renderTabUserList();
       }
+    },
+
+    selectTabChannel(channelKey) {
+      this.activeChannelFilter = channelKey || 'all';
+      const sel = document.getElementById('tab-user-channel-select');
+      if (sel && sel.value !== this.activeChannelFilter) sel.value = this.activeChannelFilter;
+      this.selectTabFilter(this.activeTabFilter || 'all');
+    },
+
+    async applyChannelShortcut(filterKey = 'all', channelKey = 'all') {
+      this.activeTabFilter = filterKey || 'all';
+      this.activeChannelFilter = channelKey || 'all';
+      const usersNavBtn = document.querySelector('[data-tab="users"]');
+      if (usersNavBtn && typeof usersNavBtn.click === 'function') {
+        usersNavBtn.click();
+      }
+      await this.renderTab('tab-users-main-container', false);
+      const sel = document.getElementById('tab-user-channel-select');
+      if (sel) sel.value = this.activeChannelFilter;
+      this.selectTabFilter(this.activeTabFilter);
     },
 
     filterTabUserList(query) {
@@ -2411,20 +2489,28 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         this._userSearchTimer = null;
       }
 
-      if (!q) {
+      const flt = this.activeTabFilter || 'all';
+      const chVal = this.activeChannelFilter || 'all';
+      const hasServerFilter = (flt === 'locked' || flt === 'no_prefix' || chVal !== 'all');
+
+      if (!q && !hasServerFilter) {
         this.renderTabUserList();
         return;
       }
 
-      const items = container.querySelectorAll('.tab-user-list-item');
-      items.forEach(it => {
-        const uName = (it.getAttribute('data-username') || '').toLowerCase();
-        const uPat = (it.getAttribute('data-pattern') || '').toLowerCase();
-        it.style.display = (uName.includes(q) || uPat.includes(q)) ? 'flex' : 'none';
-      });
+      if (q) {
+        const items = container.querySelectorAll('.tab-user-list-item');
+        items.forEach(it => {
+          const uName = (it.getAttribute('data-username') || '').toLowerCase();
+          const uPat = (it.getAttribute('data-pattern') || '').toLowerCase();
+          it.style.display = (uName.includes(q) || uPat.includes(q)) ? 'flex' : 'none';
+        });
+      } else {
+        this.renderTabUserList();
+      }
 
       const st = window.appState || window.state;
-      if (st && st.isServerApi && this.forensicMatrixData && this.forensicMatrixData.activeDb && q.length >= 2) {
+      if (st && st.isServerApi && this.forensicMatrixData && this.forensicMatrixData.activeDb && (q.length >= 2 || hasServerFilter)) {
         const seqToken = (this._userSearchSeq = (this._userSearchSeq || 0) + 1);
         this._userSearchTimer = setTimeout(async () => {
           try {
@@ -2432,7 +2518,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
             const cParam = encodeURIComponent(activeClient?.name || '');
             const srvVal = (st && st.activeServerFilter) || document.getElementById('filter-server-select')?.value || '';
             const sParam = (srvVal && srvVal !== 'ALL') ? `&server=${encodeURIComponent(srvVal)}` : '';
-            const url = `/api/users-search?client=${cParam}&q=${encodeURIComponent(q)}&filter=${encodeURIComponent(this.activeTabFilter || 'all')}${sParam}&limit=150`;
+            const url = `/api/users-search?client=${cParam}&q=${encodeURIComponent(q)}&filter=${encodeURIComponent(flt)}&channel=${encodeURIComponent(chVal)}${sParam}&limit=150`;
             const res = await fetch(url);
             if (!res.ok || seqToken !== this._userSearchSeq) return;
             const data = await res.json();
@@ -2448,7 +2534,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           } catch (e) {
             console.warn('Error consultando /api/users-search:', e);
           }
-        }, 250);
+        }, 120);
       }
     },
 
@@ -2461,6 +2547,14 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         list = list.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock);
       } else if (this.activeTabFilter === 'success') {
         list = list.filter(u => u.errors === 0 && !u.isLocked && !u.hadHistoricalLock);
+      } else if (this.activeTabFilter === 'locked') {
+        list = list.filter(u => u.isLocked);
+      } else if (this.activeTabFilter === 'no_prefix') {
+        list = list.filter(u => !String(u.username || '').includes('/'));
+      }
+
+      if (this.activeChannelFilter && this.activeChannelFilter !== 'all') {
+        list = list.filter(u => this._matchesChannelFilter(u.username, this.activeChannelFilter));
       }
 
       list.sort((a, b) => {
@@ -2624,7 +2718,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
               <td style="padding:6px 10px; font-family:monospace; font-size:0.74rem; color:var(--text-muted);">${escapeHtml(l.timestamp || l.time || 'N/A')}</td>
               <td style="padding:6px 10px; font-size:0.74rem; font-weight:bold; color:${isErr ? '#ef4444' : '#10b981'};">${isErr ? '🔴 FALLO' : '🟢 ÉXITO'}</td>
               <td style="padding:6px 10px; font-family:monospace; font-size:0.75rem; color:#0284c7; font-weight:700;">${escapeHtml(l.entrustCode || l.code || l.type || 'EVENT')}</td>
-              <td style="padding:6px 10px; font-size:0.75rem; color:var(--text-main); word-break:break-all;">${escapeHtml(l.message || l.raw || '')}</td>
+              <td style="padding:6px 10px; font-size:0.75rem; color:var(--text-main); word-break:break-all;">${escapeHtml(_maskText(l.message || l.raw || ''))}</td>
               <td style="padding:6px 10px; font-family:monospace; font-size:0.72rem; color:var(--text-muted);">${escapeHtml(l.clientIp || l.ip || 'Local')}</td>
             </tr>
           `;
@@ -2633,7 +2727,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         logsRows = `
           <tr>
             <td colspan="6" style="padding:14px; text-align:center; color:var(--text-muted); font-size:0.8rem;">
-              Patrón consolidado: <strong>${escapeHtml(u.compressedPattern || 'N/A')}</strong> (${u.totalEvents} interacciones registradas).
+              Patrón consolidado: <strong>${escapeHtml(_maskText(u.compressedPattern || 'N/A'))}</strong> (${u.totalEvents} interacciones registradas).
             </td>
           </tr>
         `;
@@ -2646,7 +2740,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
             <div style="display:flex; align-items:center; gap:10px;">
               <span style="font-size:1.8rem;">👤</span>
               <div>
-                <div style="font-size:1.15rem; font-weight:800; color:var(--text-main); font-family:'JetBrains Mono', monospace;">${escapeHtml(username)}</div>
+                <div style="font-size:1.15rem; font-weight:800; color:var(--text-main); font-family:'JetBrains Mono', monospace;">${escapeHtml(_maskUser(username))}</div>
                 <div style="font-size:0.75rem; color:#8b5cf6; font-weight:800; margin-top:2px;">Patrón Clasificado: ${escapeHtml(u.patternCategory || 'Operación Nominal')}</div>
               </div>
             </div>
@@ -2680,7 +2774,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
               🧬 Patrón Secuencial de Solicitudes del Usuario (Flujo Paso a Paso):
             </div>
             <div style="font-family:'JetBrains Mono', monospace; font-size:0.78rem; color:var(--text-main); font-weight:700; margin-bottom:8px;">
-              Firma Comprimida: <span style="color:#0284c7;">${escapeHtml(u.compressedPattern || 'N/A')}</span>
+              Firma Comprimida: <span style="color:#0284c7;">${escapeHtml(_maskText(u.compressedPattern || 'N/A'))}</span>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
               ${flowStepsHtml}

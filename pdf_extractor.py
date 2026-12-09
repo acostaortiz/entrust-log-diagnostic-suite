@@ -1408,6 +1408,9 @@ def extract_entrust_codes_from_html_or_text(doc_res, filename, rel_path):
                 return dec_code, tail
         return None, ''
 
+    _PURE_HEX_CELL_RE = re.compile(r'^(?:0x[0-9a-fA-F]+|[0-9a-fA-F]{6,8}h?)$', re.IGNORECASE)
+    _INLINE_HEX_RE = re.compile(r'\(?\b0x[0-9a-fA-F]+\b\)?', re.IGNORECASE)
+
     for cells, r_anchor, sec_num in (doc_res.get('tableRows') or []):
         if not cells:
             continue
@@ -1420,16 +1423,27 @@ def extract_entrust_codes_from_html_or_text(doc_res, filename, rel_path):
         if not code_upper:
             continue
 
-        rest_cells = [c.strip() for i, c in enumerate(cells) if i != code_col_idx and c and c.strip()]
+        rest_cells = []
+        for i, c in enumerate(cells):
+            if i == code_col_idx or not c:
+                continue
+            cs = c.strip()
+            if not cs or _PURE_HEX_CELL_RE.match(cs):
+                continue
+            cs_clean = re.sub(r'\s+', ' ', _INLINE_HEX_RE.sub('', cs)).strip(' :-–—|[]()')
+            if cs_clean and cs_clean.upper() != code_upper:
+                rest_cells.append(cs_clean)
         rest_joined = ' | '.join(rest_cells)
         if len(rest_joined) < 4:
-            if len(inline_tail) < 4:
+            tail_clean = re.sub(r'\s+', ' ', _INLINE_HEX_RE.sub('', inline_tail or '')).strip(' :-–—|[]()')
+            if len(tail_clean) < 4:
                 continue
-            rest_joined = inline_tail
+            rest_joined = tail_clean
 
         title_raw = (rest_cells[0] if rest_cells else rest_joined).strip()
         if len(title_raw) > 160:
             title_raw = title_raw[:157].rstrip() + '...'
+        desc_raw = rest_joined[:450] + ('...' if len(rest_joined) > 450 else '')
         excerpt = ' | '.join(cells)
         if len(excerpt) > 450:
             excerpt = excerpt[:447].rstrip() + '...'
@@ -1444,6 +1458,7 @@ def extract_entrust_codes_from_html_or_text(doc_res, filename, rel_path):
         scored_by_code[code_upper] = (score, {
             'code': code_upper,
             'title': title_raw or code_upper,
+            'description': desc_raw or title_raw or code_upper,
             'excerpt': excerpt,
             'sourceFile': filename,
             'page': int(sec_num or 1),

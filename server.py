@@ -2,6 +2,7 @@ import http.server
 import bisect
 import csv
 import json
+import math
 import os
 import re
 import socket
@@ -35,8 +36,8 @@ UPLOADS_DIR = os.path.join(DATA_DIR, 'uploads')
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
-SERVER_CODE_VERSION = 'v3.17.2'
-STATS_SCHEMA_VERSION = 'v3.17.2'
+SERVER_CODE_VERSION = 'v3.18.0'
+STATS_SCHEMA_VERSION = 'v3.18.0'
 STATS_MIGRATION_LOCK = threading.Lock()
 INDEXING_LOCK = threading.Lock()
 UPLOAD_JOBS_LOCK = threading.Lock()
@@ -1026,6 +1027,81 @@ def resolve_client_db(client_param=None):
 
     return None
 
+DEFAULT_CHANNEL_CATALOG = (
+    ('bmapiuser10', 'Canales Personas / WSO2 (API #10)', 'Banca Personas', 'account', 'Pool integrador WSO2 / Banca en Línea Personas'),
+    ('bmapiuser11', 'Canales Personas / WSO2 (API #11)', 'Banca Personas', 'account', 'Pool integrador WSO2 / App Móvil'),
+    ('bmapiuser12', 'Canales Personas / WSO2 (API #12)', 'Banca Personas', 'account', 'Pool integrador WSO2 / Pago Móvil'),
+    ('bmapiuser13', 'Canales Personas / WSO2 (API #13)', 'Banca Personas', 'account', 'Pool integrador WSO2 / Canales Personas'),
+    ('user_MELE', 'Mercantil en Línea Empresas (MELE)', 'Banca Empresas', 'account', 'Integrador corporativo Banca Empresas / Jurídico'),
+    ('MIAPRO', 'MIA / Servicios Integrados (MIAPRO)', 'Servicios / MIA', 'account', 'Integrador de servicios automatizados MIA'),
+    ('bancomercantil/', 'Banca Personas (bancomercantil/)', 'Banca Personas', 'prefix', 'Prefijo nominal de clientes naturales'),
+    ('GR-juridico/', 'Banca Empresas / Jurídico (GR-juridico/)', 'Banca Empresas', 'prefix', 'Prefijo nominal de empresas y clientes jurídicos'),
+    ('__NO_PREFIX__', 'Sin Prefijo de Grupo (Integración / LDAP)', 'Sin Prefijo', 'prefix', 'Identificadores enviados sin prefijo de grupo/directorio'),
+)
+
+
+def _ensure_extended_schema(cur):
+    """Upgrades SQLite schema backward-compatibly with v3.18.0 forensic tables, columns, and view."""
+    cur.execute('PRAGMA table_info(logs)')
+    existing_cols = {r[1] for r in cur.fetchall() if len(r) > 1}
+    for col_name, col_def in (
+        ('thread_id', "TEXT DEFAULT ''"),
+        ('puerto_servicio', "TEXT DEFAULT ''"),
+        ('canal_trafico', "TEXT DEFAULT ''"),
+        ('timestamp_ms', 'INTEGER DEFAULT 0'),
+    ):
+        if col_name not in existing_cols:
+            cur.execute(f'ALTER TABLE logs ADD COLUMN {col_name} {col_def}')
+
+    cur.execute('CREATE INDEX IF NOT EXISTS idx_outcome ON logs(event_outcome);')
+    cur.execute('CREATE INDEX IF NOT EXISTS idx_type ON logs(event_type);')
+    cur.execute('CREATE INDEX IF NOT EXISTS idx_time ON logs(event_time);')
+    cur.execute('CREATE INDEX IF NOT EXISTS idx_user ON logs(subject_name);')
+    cur.execute('CREATE INDEX IF NOT EXISTS idx_port_channel ON logs(canal_trafico, puerto_servicio);')
+
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS catalogo_canales (
+            account_key TEXT PRIMARY KEY,
+            channel_name TEXT NOT NULL,
+            segment TEXT NOT NULL,
+            match_type TEXT NOT NULL DEFAULT 'account',
+            notes TEXT DEFAULT ''
+        )
+    ''')
+    cur.executemany(
+        'INSERT OR IGNORE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
+        DEFAULT_CHANNEL_CATALOG,
+    )
+
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS tx_latencias (
+            node_name TEXT NOT NULL,
+            operation TEXT NOT NULL,
+            hour_bucket TEXT NOT NULL,
+            bucket_ms INTEGER NOT NULL,
+            tx_count INTEGER NOT NULL DEFAULT 0,
+            sum_ms INTEGER NOT NULL DEFAULT 0,
+            max_ms INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (node_name, operation, hour_bucket, bucket_ms)
+        )
+    ''')
+
+    cur.execute('''
+        CREATE VIEW IF NOT EXISTS v_rafagas_seguridad_5m AS
+        SELECT
+            SUBSTR(event_time, 1, 14) || printf('%02d', (CAST(SUBSTR(event_time, 15, 2) AS INTEGER) / 5) * 5) AS window_5m,
+            source_ip,
+            subject_name,
+            event_type,
+            COUNT(1) AS event_count
+        FROM logs
+        WHERE UPPER(event_type) IN ('AUD6001','AUD6002','5203113','5203000','5205003','5202013','5205079','5201053','5202014')
+          AND event_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+          AND LENGTH(event_time) >= 16
+        GROUP BY window_5m, source_ip, subject_name, event_type
+    ''')
+
+
 def init_db(db_path):
     conn = sqlite3.connect(db_path, timeout=30.0)
     cur = conn.cursor()
@@ -1041,13 +1117,14 @@ def init_db(db_path):
             event_outcome TEXT,
             message TEXT,
             source_ip TEXT,
-            raw TEXT
+            raw TEXT,
+            thread_id TEXT DEFAULT '',
+            puerto_servicio TEXT DEFAULT '',
+            canal_trafico TEXT DEFAULT '',
+            timestamp_ms INTEGER DEFAULT 0
         )
     ''')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_outcome ON logs(event_outcome);')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_type ON logs(event_type);')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_time ON logs(event_time);')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_user ON logs(subject_name);')
+    _ensure_extended_schema(cur)
     conn.commit()
     conn.close()
 
@@ -1409,6 +1486,181 @@ def classify_tomcat_java_event(text, base_level='INFO', has_stack=False):
 
     return ('TOMCAT_INFO', 'SUCCESS', None)
 
+_DAY_MS_CACHE = {}
+_TS_MS_RE = re.compile(r'(\d{4})[-/.](\d{2})[-/.](\d{2})[\sT](\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,3}))?')
+_PORT_FROM_THREAD_RE = re.compile(r'(?:^|[-_:])(8443|8444|8445|8080|8009|8446|9443)(?:[-_:]|$)')
+_PII_SERVICE_USER_RE = re.compile(r'^(?:[A-Za-z0-9_.-]+/)?(?:bmapiuser\d*|user_mele|miapro|apiuser\d*|system|unknown|local|admin|master|supersh)$', re.I)
+_PII_PREFIX_TOKEN_RE = re.compile(r'\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.@-]{3,})\b')
+_PII_KV_USER_RE = re.compile(
+    r'(\b(?:for\s+user|user\s+name\s+or\s+alias|user\s+name|username|userid|user_id|subjectName|User)\s*(?:=|:|\bis\b)?\s*[\'"]?)([A-Za-z0-9_.@-]{4,})([\'"]?)',
+    re.I,
+)
+_PII_DOC_TOKEN_RE = re.compile(r'\b([VEJGvejg]-?\d{6,10}(?:@\d{6,11})?)\b')
+
+
+def _parse_ts_ms(ts_str):
+    if not ts_str:
+        return 0
+    m = _TS_MS_RE.search(str(ts_str))
+    if not m:
+        return 0
+    y, mo, d, hh, mm, ss, ms_raw = m.groups()
+    day_key = f'{y}-{mo}-{d}'
+    day_ms = _DAY_MS_CACHE.get(day_key)
+    if day_ms is None:
+        try:
+            day_ms = int(datetime.datetime(int(y), int(mo), int(d), tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        except Exception:
+            return 0
+        if len(_DAY_MS_CACHE) < 4096:
+            _DAY_MS_CACHE[day_key] = day_ms
+    ms_val = int((ms_raw + '000')[:3]) if ms_raw else 0
+    return day_ms + (((int(hh) * 3600) + (int(mm) * 60) + int(ss)) * 1000) + ms_val
+
+
+def _extract_thread_port_channel(thread_raw='', category='', line_text='', user=''):
+    thread_id = re.sub(r'\s+', ' ', str(thread_raw or '')).strip()[:80]
+    puerto = ''
+    if thread_id:
+        m_p = _PORT_FROM_THREAD_RE.search(thread_id)
+        if m_p:
+            puerto = m_p.group(1)
+    if not puerto and line_text:
+        m_lp = re.search(r'(?:\[https?-[^\]]*?-(8443|8444|8445|8080|8009)|:(8443|8444|8445)\b)', line_text)
+        if m_lp:
+            puerto = m_lp.group(1) or m_lp.group(2) or ''
+
+    if puerto in ('8444', '8445'):
+        canal = 'CONSOLA_ADMIN'
+    elif puerto in ('8443', '8080', '8009', '8446', '9443'):
+        canal = 'API_CANALES'
+    else:
+        cat_low = str(category or '').lower()
+        line_low = str(line_text or '').lower()
+        thr_low = thread_id.lower()
+        u_low = str(user or '').lower()
+        if any(k in thr_low for k in ('supersh', 'admin')) or 'admincontext' in cat_low or 'webadmin' in line_low or 'supersh' in line_low:
+            canal = 'CONSOLA_ADMIN'
+        elif any(k in cat_low for k in ('authenticationmanagement', 'usercardrepository', 'rbauthentication')) or 'bmapiuser' in u_low:
+            canal = 'API_CANALES'
+        else:
+            canal = 'SISTEMA_INTERNO'
+    return thread_id, puerto, canal
+
+
+def _mask_single_id_part(part):
+    s = str(part or '').strip()
+    n = len(s)
+    if n <= 2:
+        return '*' * n
+    if n <= 4:
+        return s[:-2] + '**'
+    return s[:-4] + '****'
+
+
+def mask_pii_user(user_str):
+    s = str(user_str or '').strip()
+    if not s or _PII_SERVICE_USER_RE.match(s):
+        return s
+    if '/' in s:
+        prefix, body = s.split('/', 1)
+        if not body:
+            return s
+        if '@' in body:
+            masked_body = '@'.join(_mask_single_id_part(p) for p in body.split('@'))
+        else:
+            masked_body = _mask_single_id_part(body)
+        return f'{prefix}/{masked_body}'
+    if '@' in s:
+        return '@'.join(_mask_single_id_part(p) for p in s.split('@'))
+    return _mask_single_id_part(s)
+
+
+def mask_pii_text(text_str):
+    s = str(text_str or '')
+    if not s:
+        return ''
+    s = _PII_PREFIX_TOKEN_RE.sub(lambda m: mask_pii_user(m.group(1)), s)
+    s = _PII_DOC_TOKEN_RE.sub(lambda m: mask_pii_user(m.group(1)), s)
+    def _kv_rep(m):
+        tok = m.group(2)
+        if tok.lower() in INVALID_USER_STOPWORDS or _PII_SERVICE_USER_RE.match(tok):
+            return m.group(0)
+        return f'{m.group(1)}{mask_pii_user(tok)}{m.group(3)}'
+    s = _PII_KV_USER_RE.sub(_kv_rep, s)
+    return s
+
+
+def _quantize_latency_ms(delta_ms):
+    d = int(delta_ms)
+    if d <= 200:
+        return max(0, d)
+    if d <= 1000:
+        return (d // 5) * 5
+    if d <= 5000:
+        return (d // 25) * 25
+    return (d // 100) * 100
+
+
+def _classify_latency_operation(start_hint, end_code, raw_txt=''):
+    comb = f'{start_hint} {end_code} {raw_txt[:180]}'.lower()
+    if any(k in comb for k in ('usercardrepository', 'grid', 'otp', '520100', '520205', '5203000', '5205145', '5205255', 'token')):
+        return 'Validate GRID/OTP'
+    if any(k in comb for k in ('520311', '5202013', '520301', 'password', 'authenticationmanagement', 'rbauthentication', 'aud6000', 'aud6001', 'aud6002')):
+        return 'Authenticate PASSWORD'
+    if any(k in comb for k in ('updateuserinfo', 'preparedstatement', 'jdbc', 'jdbccardrepository', 'ora-', 'aud1002')):
+        return 'UpdateUserInfo / JDBC'
+    if any(k in comb for k in ('admincontext', 'aud4003', 'aud4004', 'aud1000', 'aud3201', 'supersh')):
+        return 'Admin / API Session'
+    return 'Auth / Core API'
+
+
+def _user_matches_channel(uname, channel_filter='all'):
+    ch = str(channel_filter or 'all').strip().lower()
+    if not ch or ch == 'all':
+        return True
+    low = str(uname or '').strip().lower()
+    if ch in ('personas', 'bancomercantil'):
+        return low.startswith('bancomercantil/') or bool(re.match(r'^(?:[a-z0-9_.-]+/)?bmapiuser\d*$', low))
+    if ch in ('empresas', 'mele', 'gr-juridico', 'juridico'):
+        return low.startswith('gr-juridico/') or 'user_mele' in low
+    if ch in ('mia', 'miapro'):
+        return 'miapro' in low
+    if ch in ('sin_prefijo', 'no_prefix', '__no_prefix__'):
+        return ('/' not in low) and not bool(re.match(r'^(?:user_mele|miapro|bmapiuser\d*)$', low))
+    return ch in low
+
+
+def _weighted_percentiles_from_buckets(bucket_rows):
+    """Computes exact txCount, avgMs, p50Ms, p95Ms, p99Ms, maxMs from [(bucket_ms, count, sum_ms, max_ms)]."""
+    if not bucket_rows:
+        return {'txCount': 0, 'avgMs': 0.0, 'p50Ms': 0, 'p95Ms': 0, 'p99Ms': 0, 'maxMs': 0}
+    sorted_rows = sorted(bucket_rows, key=lambda x: int(x[0]))
+    tot_cnt = sum(int(r[1] or 0) for r in sorted_rows)
+    if tot_cnt <= 0:
+        return {'txCount': 0, 'avgMs': 0.0, 'p50Ms': 0, 'p95Ms': 0, 'p99Ms': 0, 'maxMs': 0}
+    tot_sum = sum(int(r[2] or 0) for r in sorted_rows)
+    peak_max = max(int(r[3] or 0) for r in sorted_rows)
+
+    def _pct(q):
+        target = max(1, math.ceil(tot_cnt * q)) if 'math' in globals() else max(1, int((tot_cnt * q) + 0.999999))
+        acc = 0
+        for b_ms, c, _, _ in sorted_rows:
+            acc += int(c or 0)
+            if acc >= target:
+                return int(b_ms)
+        return int(sorted_rows[-1][0])
+
+    return {
+        'txCount': tot_cnt,
+        'avgMs': round(tot_sum / tot_cnt, 1),
+        'p50Ms': _pct(0.50),
+        'p95Ms': _pct(0.95),
+        'p99Ms': _pct(0.99),
+        'maxMs': peak_max,
+    }
+
+
 def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
     if not line:
         return None, {}
@@ -1418,18 +1670,24 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
         'is_tomcat_simple_hdr': False,
         'is_tomcat': False,
         'base_level': 'INFO',
-        'locked_code': False
+        'locked_code': False,
+        'thread_id': '',
+        'puerto_servicio': '',
+        'canal_trafico': 'SISTEMA_INTERNO',
+        'timestamp_ms': 0,
     }
 
     # 1. Check IDaaS Cloud Migration Tool format: [ERROR] IdentityGuard migration: ...
     if 'IdentityGuard migration:' in line:
         outcome = 'FAIL' if any(k in line for k in ['[ERROR]', 'error', 'fail', 'already']) else 'SUCCESS'
-        time_match = re.search(r'\d{4}[-/.]\d{2}[-/.]\d{2}[\sT]\d{2}:\d{2}:\d{2}', line)
+        time_match = re.search(r'\d{4}[-/.]\d{2}[-/.]\d{2}[\sT]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,3})?', line)
         if time_match:
-            event_time = time_match.group(0)
+            event_time = time_match.group(0)[:19].replace('/', '.').replace('.', '-').replace('T', ' ')
             meta['has_explicit_ts'] = True
+            meta['timestamp_ms'] = _parse_ts_ms(time_match.group(0))
         else:
             event_time = last_seen_ts or ''
+            meta['timestamp_ms'] = _parse_ts_ms(event_time)
 
         user = extract_valid_user(line)
 
@@ -1454,6 +1712,7 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
             if col1_is_date and col8_is_outcome:
                 event_time = parts[1].replace('T', ' ').replace('Z', '')[:19] if len(parts) > 1 else ''
                 meta['has_explicit_ts'] = bool(event_time)
+                meta['timestamp_ms'] = _parse_ts_ms(parts[1]) if len(parts) > 1 else 0
                 raw_user = parts[4].strip() if len(parts) > 4 else ''
                 user = raw_user if is_valid_user_candidate(raw_user) else 'system'
                 event_type = parts[7].strip() if len(parts) > 7 and parts[7].strip() else 'IDaaS.Audit'
@@ -1465,8 +1724,11 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
     # 2. Check Entrust Bracket format: [timestamp] [thread] [LEVEL] [Category] [520xxx/AUD] Message
     bracket_match = re.match(r'^\[+([^\]]+)\]\s*\[([^\]]*)\]\s*\[([A-Za-z]+)\s*\]\s*\[([^\]]*)\]\s*(.*)$', line)
     if bracket_match:
-        event_time = re.sub(r'^(\d{4})[/.](\d{2})[/.](\d{2})', r'\1-\2-\3', bracket_match.group(1)[:19])
+        raw_ts_full = bracket_match.group(1).strip()
+        event_time = re.sub(r'^(\d{4})[/.](\d{2})[/.](\d{2})', r'\1-\2-\3', raw_ts_full[:19])
         meta['has_explicit_ts'] = bool(re.match(r'^\d{4}[-/.]\d{2}[-/.]\d{2}', event_time))
+        meta['timestamp_ms'] = _parse_ts_ms(raw_ts_full) or _parse_ts_ms(event_time)
+        thread_raw = bracket_match.group(2).strip()
         level = bracket_match.group(3).upper()
         meta['base_level'] = level
         category = bracket_match.group(4)
@@ -1499,6 +1761,10 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
         user = extract_valid_user(line, msg) if not is_tomcat_startup_banner(line) else 'system'
         ip_match = re.search(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', msg)
         ip = ip_match.group(0) if ip_match else 'local'
+        t_id, t_port, t_ch = _extract_thread_port_channel(thread_raw, category=category, line_text=line, user=user)
+        meta['thread_id'] = t_id
+        meta['puerto_servicio'] = t_port
+        meta['canal_trafico'] = t_ch
 
         return (line_num, event_time, user, event_type, outcome, msg, ip, line[:1200]), meta
 
@@ -1506,6 +1772,7 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
     ts, rest, fmt = parse_tomcat_timestamp(line)
     if ts:
         meta['has_explicit_ts'] = True
+        meta['timestamp_ms'] = _parse_ts_ms(line) or _parse_ts_ms(ts)
         if fmt == 'syslog' and (rest.startswith('[') or '[520' in rest or 'AUD' in rest or bool(extract_entrust_numeric_code(rest))):
             meta['is_tomcat'] = True
             lvl_m = re.search(r'\[(ERROR|FATAL|SEVERE|CRIT|CRITICAL|WARN|WARNING|INFO|DEBUG)\s*\]', rest, re.I)
@@ -1516,6 +1783,11 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
             msg = rest[:600]
             user = 'system' if is_tomcat_startup_banner(line) else extract_valid_user(line, msg)
             ip = ip_ov or extract_non_version_ip(msg)
+            m_thr = re.search(r'\[(https?-[^\]]+|main|exec-\d+)\]', rest)
+            t_id, t_port, t_ch = _extract_thread_port_channel(m_thr.group(1) if m_thr else '', line_text=line, user=user)
+            meta['thread_id'] = t_id
+            meta['puerto_servicio'] = t_port
+            meta['canal_trafico'] = t_ch
             return (line_num, ts, user, event_type, outcome, msg, ip, line[:1200]), meta
 
         is_iso_tomcat_java = (
@@ -1529,10 +1801,12 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
             meta['is_tomcat'] = True
             base_level = 'INFO'
             msg = rest
+            thread_raw = ''
             if fmt == 'juli_oneline':
                 m_one = re.match(r'^([A-ZÁÉÍÓÚÑ]+)\s+\[([^\]]*)\]\s+(.*)$', rest)
                 if m_one:
                     base_level = m_one.group(1).upper()
+                    thread_raw = m_one.group(2).strip()
                     msg = f"[{m_one.group(2)}] {m_one.group(3)}"
                 else:
                     m_lvl = re.match(r'^(SEVERE|WARNING|WARN|INFO|CONFIG|FINE|FINER|FINEST|GRAVE|ADVERTENCIA)\s+(.*)$', rest, re.I)
@@ -1559,6 +1833,10 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
             meta['locked_code'] = is_entrust_numeric_code(event_type) or event_type.startswith('AUD') or event_type.startswith('ORA-')
             user = 'system' if is_tomcat_startup_banner(line) else extract_valid_user(line, msg)
             ip = ip_ov or extract_non_version_ip(msg)
+            t_id, t_port, t_ch = _extract_thread_port_channel(thread_raw, line_text=line, user=user)
+            meta['thread_id'] = t_id
+            meta['puerto_servicio'] = t_port
+            meta['canal_trafico'] = t_ch
             return (line_num, ts, user, event_type, outcome, msg[:600], ip, line[:1200]), meta
 
     # 3. Orphan Java / Oracle exception or stack trace line (no timestamp in line)
@@ -1568,6 +1846,7 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
         meta['locked_code'] = is_entrust_numeric_code(event_type) or event_type.startswith('AUD') or event_type.startswith('ORA-')
         user = 'system' if is_tomcat_startup_banner(line) else extract_valid_user(line)
         ip = ip_ov or extract_non_version_ip(line)
+        meta['timestamp_ms'] = _parse_ts_ms(last_seen_ts)
         return (line_num, last_seen_ts or '', user, event_type, outcome, line.strip()[:600], ip, line[:1200]), meta
 
     # 4. Fallback generic line — NEVER omit Entrust/ORA/AUD/SSH error codes in unstructured lines
@@ -1581,6 +1860,7 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
     event_time = ts or last_seen_ts or ''
     if ts:
         meta['has_explicit_ts'] = True
+    meta['timestamp_ms'] = _parse_ts_ms(line) or _parse_ts_ms(event_time)
     user = 'system' if is_tomcat_startup_banner(line) else extract_valid_user(line)
     ip = extract_non_version_ip(line)
 
@@ -1612,6 +1892,10 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
         else:
             fb_event_type = 'SSH-AUTH'
 
+    t_id, t_port, t_ch = _extract_thread_port_channel('', line_text=line, user=user)
+    meta['thread_id'] = t_id
+    meta['puerto_servicio'] = t_port
+    meta['canal_trafico'] = t_ch
     return (line_num, event_time, user, fb_event_type, level, line[:300], ip, line[:1200]), meta
 
 def parse_line_for_db(line, line_num, last_seen_ts=''):
@@ -1684,24 +1968,30 @@ _LOCK_CODE_RE = re.compile(r'5205079|5205080|5201053|5202002|5202014|AUD007|AUD6
 
 
 def _compute_lock_recovery_state(has_lock_code, success_count, last_lock_line=0, last_success_line=0, last_lock_time='', last_success_time=''):
-    """Returns (is_actively_locked, had_historical_lock) distinguishing active lockouts from recovered users."""
+    """Returns (is_actively_locked, had_historical_lock) comparing ISO timestamps first across multi-node DBs."""
     if not has_lock_code:
         return False, False
     recovered = False
     if int(success_count or 0) > 0:
-        if last_success_line and last_lock_line and int(last_success_line) != int(last_lock_line):
+        lst = str(last_success_time or '').strip()
+        llt = str(last_lock_time or '').strip()
+        has_iso_ts = bool(lst and llt and re.match(r'^\d{4}-\d{2}-\d{2}', lst) and re.match(r'^\d{4}-\d{2}-\d{2}', llt))
+        if has_iso_ts and lst != llt:
+            recovered = lst > llt
+        elif last_success_line and last_lock_line and int(last_success_line) != int(last_lock_line):
             recovered = int(last_success_line) > int(last_lock_line)
-        elif last_success_time:
-            recovered = (not last_lock_time) or (str(last_success_time) >= str(last_lock_time))
+        elif lst:
+            recovered = (not llt) or (lst >= llt)
         else:
             recovered = True
     return (not recovered), recovered
 
 
-def aggregate_sqlite_users(cur, q_filter='', outcome_filter='all', line_ranges=None):
+def aggregate_sqlite_users(cur, q_filter='', outcome_filter='all', line_ranges=None, channel_filter='all'):
     """Aggregates 100% of valid nominal users directly from indexed SQLite logs without artificial truncation."""
     q_low = (q_filter or '').strip().lower()
     flt = (outcome_filter or 'all').strip().lower()
+    ch_flt = (channel_filter or 'all').strip().lower()
     if line_ranges is not None and len(line_ranges) == 0:
         return []
 
@@ -1829,6 +2119,15 @@ def aggregate_sqlite_users(cur, q_filter='', outcome_filter='all', line_ranges=N
         result = [u for u in result if u['errors'] > 0 or u['isLocked'] or u['hadHistoricalLock']]
     elif flt == 'success':
         result = [u for u in result if u['errors'] == 0 and not u['isLocked'] and not u['hadHistoricalLock']]
+    elif flt == 'locked':
+        result = [u for u in result if u['isLocked']]
+    elif flt == 'recovered_lock':
+        result = [u for u in result if u['hadHistoricalLock'] and not u['isLocked']]
+    elif flt == 'no_prefix':
+        result = [u for u in result if '/' not in u['user'] and not re.match(r'^(?:user_mele|miapro|bmapiuser\d*)$', u['user'], re.I)]
+
+    if ch_flt and ch_flt != 'all':
+        result = [u for u in result if _user_matches_channel(u['user'], ch_flt)]
 
     result.sort(
         key=lambda u: (2 if u['isLocked'] else (1 if u['hadHistoricalLock'] else 0), 1 if u['errors'] > 0 else 0, u['errors'], u['total']),
@@ -2319,6 +2618,114 @@ def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
     }
 
 
+_TX_END_RE = re.compile(r'^(?:AUD\d+|5(?:2\d{4,5}|[013-9]\d{5})|TOMCAT_JAVA_EXCEPTION|TOMCAT_SEVERE|TOMCAT_THREAD_POOL|JDBC_SQL_EXCEPTION|ORA-\d+)$', re.I)
+_TX_OP_START_RE = re.compile(r'(?:AuthenticationManagement|UserCardRepository|RBAuthentication|AdminContext|getConnection|PreparedStatement|authenticate|validate|challenge)', re.I)
+
+
+class _LatencyTracker:
+    """Streams per-thread start/end timestamps into quantized per-node/operation/hour histograms."""
+
+    def __init__(self, node_name):
+        self.node_name = node_name or 'Servidor Principal'
+        self.open_tx = {}
+        self.buckets = {}  # (node_name, operation, hour_bucket, bucket_ms) -> [cnt, sum_ms, max_ms]
+
+    def _emit(self, op_label, hour_b, delta_ms):
+        if delta_ms < 0 or delta_ms > 60000:
+            return
+        b_ms = _quantize_latency_ms(delta_ms)
+        hb = hour_b if (hour_b and len(hour_b) >= 13) else 'Sin Hora'
+        key = (self.node_name, op_label, hb, b_ms)
+        agg = self.buckets.get(key)
+        if agg is None:
+            self.buckets[key] = [1, int(delta_ms), int(delta_ms)]
+        else:
+            agg[0] += 1
+            agg[1] += int(delta_ms)
+            if delta_ms > agg[2]:
+                agg[2] = int(delta_ms)
+
+    def feed(self, thread_id, ts_ms, etype, subj, msg_out, raw_out, event_time):
+        if not thread_id or not ts_ms or ts_ms <= 0:
+            return
+        if len(self.open_tx) > 8192:
+            # Cap memory in extreme synthetic traces
+            oldest_k = next(iter(self.open_tx))
+            self.open_tx.pop(oldest_k, None)
+
+        hour_b = (event_time or '')[:13]
+        etype_s = str(etype or '')
+        msg_low = str(msg_out or '').lower()
+        is_end = bool(_TX_END_RE.match(etype_s)) or ('releaseconnection' in msg_low) or ('connection.commit' in msg_low)
+        cur_op = _classify_latency_operation(msg_out or etype_s, etype_s, raw_out)
+
+        prev = self.open_tx.get(thread_id)
+        if prev is None:
+            self.open_tx[thread_id] = [ts_ms, ts_ms, cur_op, msg_out or etype_s, subj or '', hour_b, False]
+            return
+
+        t0, t_last, prev_op, prev_hint, prev_subj, prev_hb, had_step = prev
+        delta0 = ts_ms - t0
+        if delta0 < 0 or delta0 > 60000:
+            if had_step:
+                self._emit(prev_op, prev_hb or hour_b, t_last - t0)
+            self.open_tx[thread_id] = [ts_ms, ts_ms, cur_op, msg_out or etype_s, subj or '', hour_b, False]
+            return
+
+        if is_end:
+            op_final = _classify_latency_operation(prev_hint, etype_s, raw_out)
+            self._emit(op_final, hour_b or prev_hb, delta0)
+            self.open_tx.pop(thread_id, None)
+            return
+
+        same_user = (
+            not prev_subj or prev_subj in ('system', 'unknown')
+            or not subj or subj in ('system', 'unknown')
+            or prev_subj == subj
+        )
+        if had_step and (delta0 > 10000 or not same_user):
+            self._emit(prev_op, prev_hb or hour_b, t_last - t0)
+            self.open_tx[thread_id] = [ts_ms, ts_ms, cur_op, msg_out or etype_s, subj or '', hour_b, False]
+            return
+
+        prev[1] = ts_ms
+        if cur_op != 'UpdateUserInfo / JDBC' or prev_op == 'UpdateUserInfo / JDBC':
+            prev[2] = cur_op
+            prev[3] = f'{prev_hint} {msg_out or etype_s}'[:200]
+        if subj and subj not in ('system', 'unknown'):
+            prev[4] = subj
+        if hour_b:
+            prev[5] = hour_b
+        prev[6] = True
+
+    def finalize(self):
+        for _tid, prev in list(self.open_tx.items()):
+            t0, t_last, prev_op, _prev_hint, _prev_subj, prev_hb, had_step = prev
+            if had_step:
+                self._emit(prev_op, prev_hb, t_last - t0)
+        self.open_tx.clear()
+
+    def flush_to_db(self, cur):
+        self.finalize()
+        if not self.buckets:
+            return
+        rows = [
+            (k[0], k[1], k[2], k[3], v[0], v[1], v[2])
+            for k, v in self.buckets.items()
+        ]
+        cur.executemany(
+            '''
+            INSERT INTO tx_latencias (node_name, operation, hour_bucket, bucket_ms, tx_count, sum_ms, max_ms)
+            VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(node_name, operation, hour_bucket, bucket_ms) DO UPDATE SET
+                tx_count = tx_count + excluded.tx_count,
+                sum_ms = sum_ms + excluded.sum_ms,
+                max_ms = MAX(max_ms, excluded.max_ms)
+            ''',
+            rows,
+        )
+
+
 def index_file_in_background(file_path, client_name='Entrust Client', append_mode=False, server_tag='', display_name=None, delete_source_after=False, job_id=None):
     global upload_state, ACTIVE_DB_PATH
     client_slug = get_client_slug(client_name)
@@ -2441,6 +2848,10 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
             file_max_ts = ''
             pending = None
 
+            clean_tag = (server_tag or '').strip() or 'Servidor Core SQLite'
+            clean_tag_plain = re.sub(r'^[^\w\.\-]+', '', clean_tag).strip() or clean_tag
+            latency_tracker = _LatencyTracker(clean_tag_plain)
+
             def flush_pending():
                 nonlocal batch, file_lines, file_errors, file_warnings, pending, file_min_ts, file_max_ts
                 nonlocal is_idaas, inserted_any
@@ -2503,7 +2914,20 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                     outcome,
                     msg_out,
                     ip,
-                    raw_out
+                    raw_out,
+                    pending.get('thread_id', ''),
+                    pending.get('puerto_servicio', ''),
+                    pending.get('canal_trafico', 'SISTEMA_INTERNO'),
+                    int(pending.get('timestamp_ms', 0) or 0),
+                )
+                latency_tracker.feed(
+                    parsed_row[8],
+                    parsed_row[11],
+                    etype,
+                    parsed_row[2],
+                    msg_out,
+                    raw_out,
+                    parsed_row[1],
                 )
                 pending = None
 
@@ -2549,7 +2973,10 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
 
                 if len(batch) >= batch_size:
                     inserted_any = True
-                    cur.executemany('INSERT OR REPLACE INTO logs VALUES (?,?,?,?,?,?,?,?)', batch)
+                    cur.executemany(
+                        'INSERT OR REPLACE INTO logs (line_num, event_time, subject_name, event_type, event_outcome, message, source_ip, raw, thread_id, puerto_servicio, canal_trafico, timestamp_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                        batch,
+                    )
                     conn.commit()
                     batch = []
                     _update_upload_job(
@@ -2676,6 +3103,10 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                         'message': parsed[5],
                         'ip': parsed[6],
                         'raw': parsed[7],
+                        'thread_id': meta.get('thread_id', ''),
+                        'puerto_servicio': meta.get('puerto_servicio', ''),
+                        'canal_trafico': meta.get('canal_trafico', 'SISTEMA_INTERNO'),
+                        'timestamp_ms': int(meta.get('timestamp_ms', 0) or 0),
                         'base_level': meta.get('base_level', 'INFO'),
                         'is_tomcat_simple_hdr': meta.get('is_tomcat_simple_hdr', False),
                         'is_tomcat': meta.get('is_tomcat', False),
@@ -2689,16 +3120,18 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
 
             if batch:
                 inserted_any = True
-                cur.executemany('INSERT OR REPLACE INTO logs VALUES (?,?,?,?,?,?,?,?)', batch)
+                cur.executemany(
+                    'INSERT OR REPLACE INTO logs (line_num, event_time, subject_name, event_type, event_outcome, message, source_ip, raw, thread_id, puerto_servicio, canal_trafico, timestamp_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                    batch,
+                )
                 conn.commit()
                 batch = []
+
+            latency_tracker.flush_to_db(cur)
 
             total_all = prev_total + file_lines
             errors_all = prev_errors + file_errors
             warnings_all = prev_warnings + file_warnings
-
-            clean_tag = (server_tag or '').strip() or 'Servidor Core SQLite'
-            clean_tag_plain = re.sub(r'^[^\w\.\-]+', '', clean_tag).strip() or clean_tag
             node_key = 'srv_' + re.sub(r'[^a-z0-9]+', '_', clean_tag_plain.lower()).strip('_')
             node_name = clean_tag if clean_tag.startswith('🖥️') else f'🖥️ {clean_tag_plain}'
 
@@ -2840,6 +3273,605 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
             except Exception:
                 pass
 
+_ADMIN_CODE_LABELS = {
+    'AUD4003': 'Inicio de Sesión Admin / API (Administrator Login)',
+    'AUD4004': 'Cierre de Sesión Admin / API (Administrator Logout)',
+    'AUD4005': 'Bloqueo de Administrador / Cuenta API',
+    'AUD1000': 'Creación de Usuario (User Created)',
+    'AUD1001': 'Eliminación de Usuario (User Deleted)',
+    'AUD1002': 'Actualización de Usuario (User Updated)',
+    'AUD3201': 'Cambio de Metadatos de Contraseña (Password Metadata Changed)',
+    'AUD101': 'Inicio de Sesión Master Shell (supersh)',
+    'AUD102': 'Cierre de Sesión Master Shell (supersh)',
+}
+
+
+def _compute_admin_audit_telemetry(cur):
+    """Separates Port 8444 (Human Admin Console) from Port 8443 (Automated Channel APIs)."""
+    port_totals = {}
+    try:
+        cur.execute(
+            "SELECT COALESCE(NULLIF(puerto_servicio,''), 'N/A'), COALESCE(NULLIF(canal_trafico,''), 'SISTEMA_INTERNO'), COUNT(1) "
+            "FROM logs GROUP BY 1, 2"
+        )
+        for p_val, c_val, cnt in cur.fetchall():
+            key = (str(p_val or 'N/A'), str(c_val or 'SISTEMA_INTERNO'))
+            port_totals[key] = port_totals.get(key, 0) + int(cnt or 0)
+    except Exception:
+        pass
+
+    cur.execute('''
+        SELECT event_type,
+               subject_name,
+               source_ip,
+               CASE
+                   WHEN puerto_servicio != '' THEN puerto_servicio
+                   WHEN raw LIKE '%8444%' THEN '8444'
+                   WHEN raw LIKE '%8443%' THEN '8443'
+                   WHEN raw LIKE '%8445%' THEN '8445'
+                   ELSE ''
+               END AS resolved_port,
+               CASE
+                   WHEN canal_trafico IN ('CONSOLA_ADMIN', 'API_CANALES') THEN canal_trafico
+                   WHEN puerto_servicio IN ('8444', '8445') OR raw LIKE '%8444%' OR raw LIKE '%supersh%' OR raw LIKE '%webadmin%' OR raw LIKE '%AdminContext%' THEN 'CONSOLA_ADMIN'
+                   WHEN puerto_servicio IN ('8443', '8080', '8009') OR raw LIKE '%8443%' OR LOWER(subject_name) LIKE '%bmapiuser%' THEN 'API_CANALES'
+                   ELSE 'SISTEMA_INTERNO'
+               END AS resolved_ch,
+               COUNT(1)
+        FROM logs
+        WHERE UPPER(event_type) IN ('AUD4003','AUD4004','AUD4005','AUD1000','AUD1001','AUD1002','AUD3201','AUD101','AUD102')
+        GROUP BY event_type, subject_name, source_ip, resolved_port, resolved_ch
+    ''')
+    admin_rows = cur.fetchall()
+
+    actions_map = {}
+    human_actors = {}
+    api_actors = {}
+    auto_api_logins = 0
+    human_admin_logins = 0
+    console_actions_total = 0
+    api_actions_total = 0
+
+    for ev_raw, subj_raw, ip_raw, r_port, r_ch, cnt_raw in admin_rows:
+        code = str(ev_raw or '').upper()
+        cnt = int(cnt_raw or 0)
+        subj = str(subj_raw or 'system').strip()
+        subj_low = subj.lower()
+        is_pool_svc = bool(re.search(r'(?:bmapiuser|user_mele|miapro|apiuser)', subj_low))
+
+        eff_ch = r_ch
+        if is_pool_svc and eff_ch != 'CONSOLA_ADMIN':
+            eff_ch = 'API_CANALES'
+        if not r_port and eff_ch == 'CONSOLA_ADMIN':
+            r_port_lbl = '8444'
+        elif not r_port and eff_ch == 'API_CANALES':
+            r_port_lbl = '8443'
+        else:
+            r_port_lbl = r_port or 'N/A'
+
+        # Refine port_totals if legacy DB had N/A for these admin events
+        if ('N/A', 'SISTEMA_INTERNO') in port_totals and eff_ch in ('CONSOLA_ADMIN', 'API_CANALES'):
+            legacy_na = port_totals.get(('N/A', 'SISTEMA_INTERNO'), 0)
+            deduct = min(legacy_na, cnt)
+            if deduct > 0:
+                port_totals[('N/A', 'SISTEMA_INTERNO')] = legacy_na - deduct
+                pk = (r_port_lbl, eff_ch)
+                port_totals[pk] = port_totals.get(pk, 0) + deduct
+
+        act = actions_map.setdefault(code, {
+            'code': code,
+            'name': _ADMIN_CODE_LABELS.get(code, code),
+            'total': 0,
+            'port8444Count': 0,
+            'port8443Count': 0,
+            'otherCount': 0,
+            'consoleActors': {},
+            'apiActors': {},
+        })
+        act['total'] += cnt
+        if eff_ch == 'CONSOLA_ADMIN':
+            act['port8444Count'] += cnt
+            console_actions_total += cnt
+        elif eff_ch == 'API_CANALES':
+            act['port8443Count'] += cnt
+            api_actions_total += cnt
+        else:
+            act['otherCount'] += cnt
+
+        if is_valid_user_candidate(subj):
+            if eff_ch == 'CONSOLA_ADMIN':
+                act['consoleActors'][subj] = act['consoleActors'].get(subj, 0) + cnt
+                h_ent = human_actors.setdefault(subj, {'actor': subj, 'channel': 'CONSOLA_ADMIN', 'port': r_port_lbl, 'total': 0, 'codes': {}, 'ips': set()})
+                h_ent['total'] += cnt
+                h_ent['codes'][code] = h_ent['codes'].get(code, 0) + cnt
+                if ip_raw and ip_raw not in ('local', ''):
+                    h_ent['ips'].add(ip_raw)
+            elif eff_ch == 'API_CANALES' or is_pool_svc:
+                act['apiActors'][subj] = act['apiActors'].get(subj, 0) + cnt
+                a_ent = api_actors.setdefault(subj, {'actor': subj, 'channel': 'API_CANALES', 'port': r_port_lbl, 'total': 0, 'codes': {}, 'ips': set()})
+                a_ent['total'] += cnt
+                a_ent['codes'][code] = a_ent['codes'].get(code, 0) + cnt
+                if ip_raw and ip_raw not in ('local', ''):
+                    a_ent['ips'].add(ip_raw)
+
+        if code in ('AUD4003', 'AUD101'):
+            if eff_ch == 'CONSOLA_ADMIN' and not is_pool_svc:
+                human_admin_logins += cnt
+            elif eff_ch == 'API_CANALES' or is_pool_svc:
+                auto_api_logins += cnt
+
+    sensitive_actions = []
+    for code, act in sorted(actions_map.items(), key=lambda kv: kv[1]['total'], reverse=True):
+        top_c_actors = [{'actor': k, 'count': v} for k, v in sorted(act['consoleActors'].items(), key=lambda x: x[1], reverse=True)[:5]]
+        top_a_actors = [{'actor': k, 'count': v} for k, v in sorted(act['apiActors'].items(), key=lambda x: x[1], reverse=True)[:5]]
+        sensitive_actions.append({
+            'code': act['code'],
+            'name': act['name'],
+            'total': act['total'],
+            'port8444Count': act['port8444Count'],
+            'port8443Count': act['port8443Count'],
+            'otherCount': act['otherCount'],
+            'topConsoleActors': top_c_actors,
+            'topApiActors': top_a_actors,
+        })
+
+    port_summary = [
+        {'port': k[0], 'channel': k[1], 'count': v}
+        for k, v in sorted(port_totals.items(), key=lambda x: x[1], reverse=True)
+        if v > 0
+    ]
+
+    return {
+        'portSummary': port_summary,
+        'totalAdminEvents': sum(a['total'] for a in sensitive_actions),
+        'automatedApiLogins': auto_api_logins,
+        'humanAdminLogins': human_admin_logins,
+        'consoleAdminActions': console_actions_total,
+        'apiChannelActions': api_actions_total,
+        'sensitiveActions': sensitive_actions,
+        'humanAdminActors': [
+            {'actor': v['actor'], 'port': v['port'], 'total': v['total'], 'codes': v['codes'], 'ips': sorted(v['ips'])[:5]}
+            for v in sorted(human_actors.values(), key=lambda x: x['total'], reverse=True)[:25]
+        ],
+        'apiServiceActors': [
+            {'actor': v['actor'], 'port': v['port'], 'total': v['total'], 'codes': v['codes'], 'ips': sorted(v['ips'])[:5]}
+            for v in sorted(api_actors.values(), key=lambda x: x['total'], reverse=True)[:25]
+        ],
+    }
+
+
+def _compute_latency_telemetry(cur, loaded_files):
+    """Computes real AVG / P50 / P95 / P99 / MAX transaction latencies per node, operation, and hour."""
+    cur.execute('SELECT node_name, operation, hour_bucket, bucket_ms, tx_count, sum_ms, max_ms FROM tx_latencias')
+    lat_rows = cur.fetchall()
+
+    if not lat_rows:
+        # Legacy DB backfill bounded at 40,000 contiguous rows per loaded server node
+        node_ranges = {}
+        for f in (loaded_files or []):
+            if not isinstance(f, dict):
+                continue
+            sl = int(f.get('startLine') or 0)
+            el = int(f.get('endLine') or 0)
+            if sl <= 0 or el < sl:
+                continue
+            tag = re.sub(r'^(?:🖥️\s*|☁️\s*)', '', str(f.get('serverTag') or f.get('nodeName') or 'Servidor Principal')).strip() or 'Servidor Principal'
+            node_ranges.setdefault(tag, []).append((sl, el))
+
+        if not node_ranges:
+            node_ranges['Servidor Principal'] = [(1, 40000)]
+
+        all_generated = []
+        for node_lbl, intervals_list in node_ranges.items():
+            tracker = _LatencyTracker(node_lbl)
+            remaining_budget = 40000
+            for sl, el in sorted(intervals_list):
+                if remaining_budget <= 0:
+                    break
+                cur.execute(
+                    'SELECT line_num, event_time, subject_name, event_type, message, raw, thread_id, timestamp_ms '
+                    'FROM logs WHERE line_num BETWEEN ? AND ? ORDER BY line_num ASC LIMIT ?',
+                    (sl, el, remaining_budget),
+                )
+                fetched = cur.fetchall()
+                remaining_budget -= len(fetched)
+                for _ln, ev_time, subj, ev_type, msg, raw_t, t_id, ts_ms in fetched:
+                    eff_tid = t_id or ''
+                    if not eff_tid and raw_t:
+                        m_br = re.match(r'^\[+[^\]]+\]\s*\[([^\]]+)\]', raw_t)
+                        if m_br:
+                            eff_tid = m_br.group(1).strip()[:80]
+                        else:
+                            m_jt = re.search(r'\[(https?-[^\]]+|main|exec-\d+)\]', raw_t)
+                            if m_jt:
+                                eff_tid = m_jt.group(1).strip()[:80]
+                    eff_ms = int(ts_ms or 0) or _parse_ts_ms(raw_t) or _parse_ts_ms(ev_time)
+                    tracker.feed(eff_tid, eff_ms, ev_type, subj, msg, raw_t, ev_time)
+            tracker.finalize()
+            for k, v in tracker.buckets.items():
+                all_generated.append((k[0], k[1], k[2], k[3], v[0], v[1], v[2]))
+            try:
+                tracker.flush_to_db(cur)
+            except Exception:
+                pass
+        lat_rows = all_generated
+
+    cur.execute(
+        "SELECT SUBSTR(event_time, 1, 13) AS hb, COUNT(1) "
+        "FROM logs WHERE event_type = 'TOMCAT_THREAD_POOL' AND LENGTH(event_time) >= 13 GROUP BY hb"
+    )
+    pool_by_hour = {str(r[0]): int(r[1] or 0) for r in cur.fetchall() if r[0]}
+
+    overall_b = []
+    by_node_b = {}
+    by_op_b = {}
+    by_hour_b = {}
+
+    for node_n, op_n, hb, b_ms, cnt, s_ms, mx_ms in lat_rows:
+        tup = (int(b_ms or 0), int(cnt or 0), int(s_ms or 0), int(mx_ms or 0))
+        overall_b.append(tup)
+        by_node_b.setdefault(node_n or 'Servidor Principal', []).append(tup)
+        by_op_b.setdefault(op_n or 'Auth / Core API', []).append(tup)
+        if hb and hb != 'Sin Hora':
+            by_hour_b.setdefault(hb, []).append(tup)
+
+    summary = _weighted_percentiles_from_buckets(overall_b)
+    by_node = []
+    for n_name, b_list in by_node_b.items():
+        st = _weighted_percentiles_from_buckets(b_list)
+        st['nodeName'] = n_name
+        by_node.append(st)
+    by_node.sort(key=lambda x: (x['p95Ms'], x['txCount']), reverse=True)
+
+    by_op = []
+    for o_name, b_list in by_op_b.items():
+        st = _weighted_percentiles_from_buckets(b_list)
+        st['operation'] = o_name
+        by_op.append(st)
+    by_op.sort(key=lambda x: (x['txCount'], x['p95Ms']), reverse=True)
+
+    hourly = []
+    all_hours = sorted(set(by_hour_b.keys()) | set(pool_by_hour.keys()))
+    for hb in all_hours[:500]:
+        st = _weighted_percentiles_from_buckets(by_hour_b.get(hb, []))
+        st['hour'] = hb
+        st['threadPoolWarnings'] = pool_by_hour.get(hb, 0)
+        hourly.append(st)
+
+    return {
+        'summary': summary,
+        'byNode': by_node,
+        'byOperation': by_op,
+        'hourlyLatency': hourly,
+    }
+
+
+def _compute_security_anomalies(cur):
+    """Detects 1-hour user lockout bursts, multi-IP credential stuffing cycles, and per-minute/5-min IP spikes."""
+    import collections
+    cur.execute('''
+        SELECT event_time, subject_name, event_type, source_ip, timestamp_ms, line_num
+        FROM logs
+        WHERE UPPER(event_type) IN ('AUD6001','AUD6002','5203113','5203000','5205003','5202013','5205079','5201053','5202014')
+          AND event_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+          AND LENGTH(event_time) >= 16
+    ''')
+    sec_rows = cur.fetchall()
+
+    user_events = collections.defaultdict(list)
+    ip_win5 = {}
+    ip_win1 = collections.defaultdict(int)
+
+    for ev_time, subj_raw, et_raw, ip_raw, ts_ms_db, ln in sec_rows:
+        et = str(et_raw or '').upper()
+        ip_s = str(ip_raw or 'local').strip()
+        ts_ms = int(ts_ms_db or 0) or _parse_ts_ms(ev_time)
+        subj = str(subj_raw or '').strip()
+
+        if subj and is_valid_user_candidate(subj):
+            user_events[subj].append((ts_ms, int(ln or 0), ev_time, et, ip_s))
+
+        if ip_s and ip_s not in ('local', '127.0.0.1', ''):
+            min_int = int(ev_time[14:16])
+            w5 = f"{ev_time[:14]}{(min_int // 5) * 5:02d}"
+            w1 = ev_time[:16]
+            ip_win1[(ip_s, w1)] += 1
+            ent = ip_win5.get((ip_s, w5))
+            if ent is None:
+                ent = {'sourceIp': ip_s, 'window5m': w5, 'count5m': 0, 'users': set(), 'codes': collections.Counter()}
+                ip_win5[(ip_s, w5)] = ent
+            ent['count5m'] += 1
+            if subj and is_valid_user_candidate(subj):
+                ent['users'].add(subj)
+            ent['codes'][et] += 1
+
+    user_bursts = []
+    multi_ip_users_count = 0
+    for uname, evs in user_events.items():
+        evs.sort(key=lambda x: (x[0], x[1]))
+        lock_times = [x[0] for x in evs if _LOCK_CODE_RE.search(x[3]) and x[0] > 0]
+        total_locks = sum(1 for x in evs if _LOCK_CODE_RE.search(x[3]))
+        max_locks_1h = 0
+        if lock_times:
+            j = 0
+            for i in range(len(lock_times)):
+                while lock_times[i] - lock_times[j] > 3600000:
+                    j += 1
+                if (i - j + 1) > max_locks_1h:
+                    max_locks_1h = i - j + 1
+
+        max_15m_fails = 0
+        max_15m_ips = 0
+        distinct_ips = sorted({x[4] for x in evs if x[4] and x[4] not in ('local', '127.0.0.1', '')})
+        ip_q = collections.deque()
+        ip_counts_q = collections.Counter()
+        for t_ms, _ln, _et_s, _code_s, ip_s in evs:
+            if t_ms <= 0:
+                continue
+            ip_q.append((t_ms, ip_s))
+            if ip_s not in ('local', '127.0.0.1', ''):
+                ip_counts_q[ip_s] += 1
+            while ip_q and (t_ms - ip_q[0][0]) > 900000:
+                _old_t, old_ip = ip_q.popleft()
+                if old_ip in ip_counts_q:
+                    ip_counts_q[old_ip] -= 1
+                    if ip_counts_q[old_ip] <= 0:
+                        del ip_counts_q[old_ip]
+            if len(ip_q) > max_15m_fails:
+                max_15m_fails = len(ip_q)
+            if len(ip_counts_q) > max_15m_ips:
+                max_15m_ips = len(ip_counts_q)
+
+        is_multi_ip = (len(distinct_ips) >= 2 and len(evs) >= 4) or (max_15m_ips >= 2 and max_15m_fails >= 4)
+        is_lock_burst = max_locks_1h >= 3
+        is_repeated_cycle = total_locks >= 2 and len(distinct_ips) >= 2
+        if is_multi_ip:
+            multi_ip_users_count += 1
+        if is_lock_burst or is_multi_ip or is_repeated_cycle:
+            sev = 'CRITICAL' if (max_locks_1h >= 3 or (is_multi_ip and max_15m_fails >= 8)) else 'HIGH'
+            reason_parts = []
+            if max_locks_1h >= 3:
+                reason_parts.append(f'{max_locks_1h} bloqueos en <1h')
+            elif total_locks >= 2:
+                reason_parts.append(f'{total_locks} ciclos de bloqueo')
+            if is_multi_ip:
+                reason_parts.append(f'Alternancia multi-IP ({", ".join(distinct_ips[:4])})')
+            user_bursts.append({
+                'user': uname,
+                'severity': sev,
+                'reason': ' + '.join(reason_parts),
+                'totalSecurityEvents': len(evs),
+                'totalLockouts': total_locks,
+                'maxLockouts1h': max_locks_1h,
+                'multiIp': is_multi_ip,
+                'distinctIps': distinct_ips[:8],
+                'firstSeen': evs[0][2],
+                'lastSeen': evs[-1][2],
+                'codes': dict(collections.Counter(x[3] for x in evs)),
+            })
+
+    user_bursts.sort(key=lambda x: (1 if x['severity'] == 'CRITICAL' else 0, x['maxLockouts1h'], x['totalSecurityEvents']), reverse=True)
+
+    # Peak 1-min count within each 5-min IP window
+    ip_win5_best = {}
+    for (ip_s, w5), ent in ip_win5.items():
+        prefix_hr = w5[:14]
+        start_m = int(w5[14:16])
+        peak_1m = max(
+            (ip_win1.get((ip_s, f"{prefix_hr}{start_m + k:02d}"), 0) for k in range(5)),
+            default=0,
+        )
+        c5 = ent['count5m']
+        if c5 < 10 and peak_1m < 4:
+            continue
+        top_code, top_cnt = ent['codes'].most_common(1)[0]
+        sev = 'CRITICAL' if (c5 >= 50 or peak_1m >= 15) else ('HIGH' if (c5 >= 25 or peak_1m >= 8) else 'MEDIUM')
+        cur_best = ip_win5_best.get(ip_s)
+        cand = {
+            'sourceIp': ip_s,
+            'window5m': w5,
+            'count5m': c5,
+            'peakPerMin': peak_1m,
+            'uniqueUsers': len(ent['users']),
+            'topCode': top_code,
+            'topCodeCount': top_cnt,
+            'severity': sev,
+        }
+        if cur_best is None or (cand['count5m'], cand['peakPerMin']) > (cur_best['count5m'], cur_best['peakPerMin']):
+            ip_win5_best[ip_s] = cand
+
+    ip_spikes = sorted(ip_win5_best.values(), key=lambda x: (x['count5m'], x['peakPerMin']), reverse=True)[:50]
+    highest = 'NOMINAL'
+    if any(x['severity'] == 'CRITICAL' for x in user_bursts) or any(x['severity'] == 'CRITICAL' for x in ip_spikes):
+        highest = 'CRITICAL'
+    elif user_bursts or any(x['severity'] == 'HIGH' for x in ip_spikes):
+        highest = 'HIGH'
+    elif ip_spikes:
+        highest = 'MEDIUM'
+
+    return {
+        'userLockoutBursts': user_bursts[:100],
+        'ipRejectionSpikes': ip_spikes,
+        'summary': {
+            'totalBurstUsers': len(user_bursts),
+            'multiIpUsers': multi_ip_users_count,
+            'totalIpSpikes': len(ip_spikes),
+            'highestSeverity': highest,
+        },
+    }
+
+
+def _compute_channel_telemetry(cur, users_map, total_logs):
+    """Maps integrator accounts (bmapiuser10..13, user_MELE, MIAPRO) & segments via catalogo_canales."""
+    import collections
+    cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
+    catalog_rows = cur.fetchall()
+
+    acct_catalog = {}
+    prefix_catalog = {}
+    for a_key, ch_name, seg, m_type, notes in catalog_rows:
+        item = {'accountKey': a_key, 'channelName': ch_name, 'segment': seg, 'matchType': m_type or 'account', 'notes': notes or ''}
+        if item['matchType'] == 'prefix':
+            prefix_catalog[a_key.lower()] = item
+        else:
+            acct_catalog[a_key.lower()] = item
+
+    integrators_agg = {}
+    segments_agg = {}
+    unprefixed_5205003_users = []
+    unprefixed_5205003_fails = 0
+    unprefixed_5205003_codes = collections.Counter()
+
+    for uname, u_obj in users_map.items():
+        low = uname.lower()
+        base_name = low.split('/', 1)[1] if '/' in low else low
+        matched_acct = acct_catalog.get(low) or acct_catalog.get(base_name)
+        tot = int(u_obj.get('total', 0) or 0)
+        err = int(u_obj.get('errors', 0) or 0)
+        suc = int(u_obj.get('success', 0) or 0)
+
+        if matched_acct:
+            key_c = matched_acct['accountKey']
+            ient = integrators_agg.get(key_c)
+            if ient is None:
+                ient = {
+                    'account': matched_acct['accountKey'],
+                    'matchedUsers': set(),
+                    'channelName': matched_acct['channelName'],
+                    'segment': matched_acct['segment'],
+                    'notes': matched_acct['notes'],
+                    'total': 0,
+                    'success': 0,
+                    'errors': 0,
+                    'codes': collections.Counter(),
+                }
+                integrators_agg[key_c] = ient
+            ient['matchedUsers'].add(uname)
+            ient['total'] += tot
+            ient['success'] += suc
+            ient['errors'] += err
+            for ck, cv in (u_obj.get('codes') or {}).items():
+                ient['codes'][ck] += int(cv.get('total', 0) or 0)
+
+        # Classify user into channel segment
+        if matched_acct:
+            seg_label = matched_acct['segment']
+            seg_ch_name = matched_acct['channelName'] if matched_acct['segment'] != 'Banca Personas' else (prefix_catalog.get('bancomercantil/', {}).get('channelName') or 'Banca Personas (bancomercantil/)')
+            seg_filter_key = 'personas' if 'personas' in seg_label.lower() else ('empresas' if 'empresa' in seg_label.lower() else 'mia')
+        elif low.startswith('bancomercantil/'):
+            p_info = prefix_catalog.get('bancomercantil/', {})
+            seg_label = p_info.get('segment', 'Banca Personas')
+            seg_ch_name = p_info.get('channelName', 'Banca Personas (bancomercantil/)')
+            seg_filter_key = 'personas'
+        elif low.startswith('gr-juridico/'):
+            p_info = prefix_catalog.get('gr-juridico/', {})
+            seg_label = p_info.get('segment', 'Banca Empresas')
+            seg_ch_name = p_info.get('channelName', 'Banca Empresas / Jurídico (GR-juridico/)')
+            seg_filter_key = 'empresas'
+        elif '/' not in uname:
+            p_info = prefix_catalog.get('__no_prefix__', {})
+            seg_label = p_info.get('segment', 'Sin Prefijo')
+            seg_ch_name = p_info.get('channelName', 'Sin Prefijo de Grupo (Integración / LDAP)')
+            seg_filter_key = 'sin_prefijo'
+        else:
+            seg_label = 'Otros Dominios'
+            seg_ch_name = f"Otro Repositorio ({uname.split('/', 1)[0]}/)"
+            seg_filter_key = uname.split('/', 1)[0]
+
+        sent = segments_agg.get(seg_ch_name)
+        if sent is None:
+            sent = {
+                'channelName': seg_ch_name,
+                'segment': seg_label,
+                'channelKey': seg_filter_key,
+                'users': 0,
+                'usersWithErrors': 0,
+                'total': 0,
+                'success': 0,
+                'errors': 0,
+                'codes': collections.Counter(),
+                'sampleUsers': [],
+            }
+            segments_agg[seg_ch_name] = sent
+        sent['users'] += 1
+        if err > 0:
+            sent['usersWithErrors'] += 1
+        sent['total'] += tot
+        sent['success'] += suc
+        sent['errors'] += err
+        for ck, cv in (u_obj.get('codes') or {}).items():
+            sent['codes'][ck] += int(cv.get('total', 0) or 0)
+        if err > 0 and len(sent['sampleUsers']) < 12:
+            sent['sampleUsers'].append({'user': uname, 'total': tot, 'errors': err})
+
+        if ('/' not in uname) and not matched_acct:
+            dir_fail = sum(
+                int(cv.get('total', 0) or 0)
+                for ck, cv in (u_obj.get('codes') or {}).items()
+                if ck in ('5205003', '5205002', '5205138', '5205139')
+            )
+            if dir_fail > 0 or err > 0:
+                cnt_dir = dir_fail if dir_fail > 0 else err
+                unprefixed_5205003_fails += cnt_dir
+                for ck, cv in (u_obj.get('codes') or {}).items():
+                    if ck in ('5205003', '5205002', '5205138', '5205139') or int(cv.get('errors', 0) or 0) > 0:
+                        unprefixed_5205003_codes[ck] += int(cv.get('total', 0) or 0)
+                if len(unprefixed_5205003_users) < 25:
+                    unprefixed_5205003_users.append({'user': uname, 'total': tot, 'errors': err})
+
+    integrators_out = []
+    for _k, v in integrators_agg.items():
+        integrators_out.append({
+            'account': v['account'],
+            'matchedUser': sorted(v['matchedUsers'])[0] if v['matchedUsers'] else v['account'],
+            'channelName': v['channelName'],
+            'segment': v['segment'],
+            'notes': v['notes'],
+            'total': v['total'],
+            'success': v['success'],
+            'errors': v['errors'],
+            'errorRate': round((v['errors'] / max(1, v['total'])) * 100, 2),
+            'topCodes': [{'code': ck, 'count': cn} for ck, cn in v['codes'].most_common(6)],
+        })
+    integrators_out.sort(key=lambda x: x['total'], reverse=True)
+
+    segments_out = []
+    for _k, v in segments_agg.items():
+        v['sampleUsers'].sort(key=lambda u: u['errors'], reverse=True)
+        segments_out.append({
+            'channelName': v['channelName'],
+            'segment': v['segment'],
+            'channelKey': v['channelKey'],
+            'users': v['users'],
+            'usersWithErrors': v['usersWithErrors'],
+            'total': v['total'],
+            'success': v['success'],
+            'errors': v['errors'],
+            'successRate': round((v['success'] / max(1, v['total'])) * 100, 2),
+            'errorRate': round((v['errors'] / max(1, v['total'])) * 100, 2),
+            'topCodes': [{'code': ck, 'count': cn} for ck, cn in v['codes'].most_common(6)],
+            'sampleUsers': v['sampleUsers'][:8],
+        })
+    segments_out.sort(key=lambda x: (x['total'], x['users']), reverse=True)
+
+    unprefixed_5205003_users.sort(key=lambda u: u['errors'], reverse=True)
+    return {
+        'catalog': [
+            {'accountKey': r[0], 'channelName': r[1], 'segment': r[2], 'matchType': r[3], 'notes': r[4]}
+            for r in catalog_rows
+        ],
+        'integrators': integrators_out,
+        'segments': segments_out,
+        'unprefixed5205003': {
+            'uniqueUsers': len([u for u, uo in users_map.items() if ('/' not in u) and not (acct_catalog.get(u.lower()))]),
+            'totalFailures': unprefixed_5205003_fails,
+            'sampleUsers': unprefixed_5205003_users[:15],
+            'topCodes': [{'code': ck, 'count': cn} for ck, cn in unprefixed_5205003_codes.most_common(6)],
+        },
+        'totalLogs': total_logs,
+    }
+
+
 class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
     # Hardening: Hide Python & SimpleHTTP version banner from scanners (Banner Grabbing prevention)
     server_version = 'ITServicios-EntrustSuite/2.6'
@@ -2935,6 +3967,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_delete_session_files()
         elif path == '/api/session-files/reassign':
             self.handle_reassign_session_files()
+        elif path == '/api/channel-catalog':
+            self.handle_save_channel_catalog()
         elif path == '/api/clear-session':
             post_query = urllib.parse.parse_qs(parsed_url.query)
             client_param = post_query.get('client', [None])[0]
@@ -3015,6 +4049,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_api_users_search(query)
         elif path == '/api/users-export':
             self.handle_api_users_export(query)
+        elif path == '/api/channel-catalog':
+            self.handle_get_channel_catalog(query)
         elif path == '/api/manuals-search':
             self.handle_manuals_search(query)
         elif path == '/api/client-config':
@@ -3721,7 +4757,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'export-logs-csv-316',
                 'full-audit-317',
                 'hardened-520-3171',
-                'resilient-upload-3172'
+                'resilient-upload-3172',
+                'forensics-telemetry-3180'
             ],
             'serverUptimeSeconds': round(time.time() - SERVER_START_TIME, 1) if 'SERVER_START_TIME' in globals() else 0,
             'pythonVersion': sys.version.split()[0],
@@ -4218,6 +5255,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                             fresh_row = cur.fetchone()
                             fresh_cached = json.loads(fresh_row[0]) if (fresh_row and fresh_row[0]) else stats_cached
                             if fresh_cached.get('statsSchemaVersion') != STATS_SCHEMA_VERSION:
+                                _ensure_extended_schema(cur)
                                 loaded_files = list(fresh_cached.get('loadedFiles') or [])
                                 _ensure_loaded_file_ranges(cur, loaded_files, fill_dates=True)
                                 repaired = _migrate_legacy_sqlite_rows(cur)
@@ -4470,12 +5508,16 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 el = int(f.get('endLine') or 0)
                 if sl > 0 and el >= sl:
                     cur.execute('DELETE FROM logs WHERE line_num BETWEEN ? AND ?', (sl, el))
+            try:
+                cur.execute('DELETE FROM tx_latencias')
+            except Exception:
+                pass
             conn.commit()
 
             client_display = stats_cached.get('client') or client_param or 'Entrust Client'
             stats_obj = recompute_sqlite_stats_obj(cur, db, client_display, remaining)
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
             conn.commit()
             conn.close()
 
@@ -4716,6 +5758,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def handle_export_logs_csv(self, query):
         client_param = query.get('client', [None])[0]
+        mask_pii = query.get('maskPii', ['0'])[0] == '1'
         db = resolve_client_db(client_param)
 
         if not db or not os.path.exists(db):
@@ -4783,10 +5826,14 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     srv_tag, src_file = _resolve_line_source(r[0], intervals, starts)
                     clean_msg = re.sub(r'\s*[\r\n]+\s*', ' | ', str(r[5] or ''))
                     clean_raw = re.sub(r'\s*[\r\n]+\s*', ' | ', str(r[7] or ''))
+                    out_user = mask_pii_user(r[2] or '') if mask_pii else (r[2] or '')
+                    if mask_pii:
+                        clean_msg = mask_pii_text(clean_msg)
+                        clean_raw = mask_pii_text(clean_raw)
                     writer.writerow([
                         r[0], r[1] or '', srv_tag, src_file,
                         level, etype, outcome_str,
-                        r[2] or '', r[6] or '', svc, clean_msg, clean_raw
+                        out_user, r[6] or '', svc, clean_msg, clean_raw
                     ])
                 self.wfile.write(buf.getvalue().encode('utf-8'))
         except (BrokenPipeError, ConnectionResetError):
@@ -4875,7 +5922,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 SELECT line_num, event_time, subject_name, event_type, event_outcome, message, source_ip, raw
                 FROM logs
                 WHERE subject_name = ?
-                ORDER BY line_num ASC
+                ORDER BY COALESCE(NULLIF(event_time, ''), '9999') ASC, line_num ASC
                 LIMIT 1000
             ''', (target_user,))
             rows = cur.fetchall()
@@ -4900,7 +5947,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             is_locked, had_historical_lock = _compute_lock_recovery_state(
                 has_lock_code, sum_success, last_lock_line, last_success_line, last_lock_time, last_success_time
             )
-            if has_lock_code and len(rows) > 0 and len(rows) < 1000:
+            if has_lock_code and len(rows) > 0 and len(rows) < 1000 and last_success_time == last_lock_time:
                 recovered_evt = (events[-1]['outcome'] == 'SUCCESS')
                 is_locked = not recovered_evt
                 had_historical_lock = recovered_evt
@@ -4933,6 +5980,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         client_param = query.get('client', [None])[0]
         q_filter = query.get('q', [''])[0].strip()
         outcome_filter = query.get('filter', ['all'])[0].strip().lower()
+        channel_filter = (query.get('channel', ['all'])[0] or 'all').strip().lower()
         server_param = (query.get('server', ['ALL'])[0] or 'ALL').strip()
         page = max(1, int(query.get('page', ['1'])[0]))
         limit = min(500, max(10, int(query.get('limit', ['100'])[0])))
@@ -4950,7 +5998,13 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             if server_param and server_param.upper() != 'ALL':
                 intervals, _ = _load_session_file_intervals(cur)
                 line_ranges = _match_server_ranges(server_param, intervals)
-            users_all = aggregate_sqlite_users(cur, q_filter=q_filter, outcome_filter=outcome_filter, line_ranges=line_ranges)
+            users_all = aggregate_sqlite_users(
+                cur,
+                q_filter=q_filter,
+                outcome_filter=outcome_filter,
+                line_ranges=line_ranges,
+                channel_filter=channel_filter,
+            )
             conn.close()
 
             total_matching = len(users_all)
@@ -4986,6 +6040,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         client_param = query.get('client', [None])[0]
         q_filter = query.get('q', [''])[0].strip()
         outcome_filter = query.get('filter', ['all'])[0].strip().lower()
+        channel_filter = (query.get('channel', ['all'])[0] or 'all').strip().lower()
+        mask_pii = query.get('maskPii', ['0'])[0] == '1'
         server_param = (query.get('server', ['ALL'])[0] or 'ALL').strip()
         db = resolve_client_db(client_param)
 
@@ -5002,7 +6058,13 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             if server_param and server_param.upper() != 'ALL':
                 intervals, _ = _load_session_file_intervals(cur)
                 line_ranges = _match_server_ranges(server_param, intervals)
-            users_all = aggregate_sqlite_users(cur, q_filter=q_filter, outcome_filter=outcome_filter, line_ranges=line_ranges)
+            users_all = aggregate_sqlite_users(
+                cur,
+                q_filter=q_filter,
+                outcome_filter=outcome_filter,
+                line_ranges=line_ranges,
+                channel_filter=channel_filter,
+            )
             conn.close()
             conn = None
 
@@ -5035,8 +6097,9 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                         f"{k}({v['total']})"
                         for k, v in sorted(u['codes'].items(), key=lambda x: x[1]['total'], reverse=True)
                     )
+                    raw_user_cell = mask_pii_user(u['user'] or '') if mask_pii else str(u['user'] or '')
                     writer.writerow([
-                        re.sub(r'\s*[\r\n]+\s*', ' ', str(u['user'] or '')),
+                        re.sub(r'\s*[\r\n]+\s*', ' ', raw_user_cell),
                         u['total'],
                         u['success'],
                         u['errors'],
@@ -5059,6 +6122,76 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 except Exception:
                     pass
 
+    def handle_get_channel_catalog(self, query):
+        client_param = query.get('client', [None])[0]
+        db = resolve_client_db(client_param)
+        if not db or not os.path.exists(db):
+            self.send_json({
+                'status': 'default',
+                'catalog': [
+                    {'accountKey': r[0], 'channelName': r[1], 'segment': r[2], 'matchType': r[3], 'notes': r[4]}
+                    for r in DEFAULT_CHANNEL_CATALOG
+                ],
+            })
+            return
+        try:
+            conn = sqlite3.connect(db, timeout=30.0)
+            cur = conn.cursor()
+            _ensure_extended_schema(cur)
+            cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
+            rows = [
+                {'accountKey': r[0], 'channelName': r[1], 'segment': r[2], 'matchType': r[3], 'notes': r[4]}
+                for r in cur.fetchall()
+            ]
+            conn.commit()
+            conn.close()
+            self.send_json({'status': 'ready', 'activeDb': os.path.basename(db), 'catalog': rows})
+        except Exception as e:
+            self.send_json({'error': str(e), 'status': 'error'}, status=500)
+
+    def handle_save_channel_catalog(self):
+        try:
+            length = int(self.headers.get('Content-Length', 0) or 0)
+            raw = self.rfile.read(length).decode('utf-8', errors='ignore') if length > 0 else '{}'
+            payload = json.loads(raw) if raw.strip() else {}
+            client_param = (payload.get('client') or '').strip() or None
+            db = resolve_client_db(client_param)
+            if not db or not os.path.exists(db):
+                self.send_json({'error': 'Base de datos SQLite no encontrada'}, status=404)
+                return
+
+            acct_key = str(payload.get('accountKey') or '').strip()
+            action = str(payload.get('action') or 'upsert').strip().lower()
+            if not acct_key:
+                self.send_json({'error': 'accountKey requerido'}, status=400)
+                return
+
+            conn = sqlite3.connect(db, timeout=30.0)
+            cur = conn.cursor()
+            _ensure_extended_schema(cur)
+            if action == 'delete':
+                cur.execute('DELETE FROM catalogo_canales WHERE account_key = ?', (acct_key,))
+            else:
+                ch_name = str(payload.get('channelName') or acct_key).strip()
+                segment = str(payload.get('segment') or 'Personalizado').strip()
+                m_type = str(payload.get('matchType') or 'account').strip()
+                notes = str(payload.get('notes') or '').strip()
+                cur.execute(
+                    'INSERT OR REPLACE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
+                    (acct_key, ch_name, segment, m_type, notes),
+                )
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
+            conn.commit()
+            cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
+            rows = [
+                {'accountKey': r[0], 'channelName': r[1], 'segment': r[2], 'matchType': r[3], 'notes': r[4]}
+                for r in cur.fetchall()
+            ]
+            conn.close()
+            self.send_json({'success': True, 'catalog': rows})
+        except Exception as e:
+            self.send_json({'error': str(e), 'status': 'error'}, status=500)
+
     def handle_forensic_matrix(self, query):
         client_param = query.get('client', [None])[0]
         refresh = query.get('refresh', ['0'])[0] == '1'
@@ -5070,12 +6203,18 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'totalLogs': 0,
                 'totalErrors': 0,
                 'uniqueValidUsers': 0,
+                'usersWithErrors': 0,
+                'totalUserErrorEvents': 0,
                 'filteredNoiseUsers': 0,
                 'usersList': [],
                 'patternClusters': [],
                 'codeMatrix': [],
                 'dbHealth': None,
-                'postMortem': None
+                'postMortem': None,
+                'adminAudit': None,
+                'latencyTelemetry': None,
+                'securityAnomalies': None,
+                'channelTelemetry': None
             }, status=200)
             return
 
@@ -5085,7 +6224,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             if not refresh:
-                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v7'")
+                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v8'")
                 cached_row = cur.fetchone()
                 if cached_row and cached_row[0]:
                     cached_payload = json.loads(cached_row[0])
@@ -5094,6 +6233,16 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     conn.close()
                     self.send_json(cached_payload)
                     return
+
+            _ensure_extended_schema(cur)
+            loaded_files = []
+            try:
+                cur.execute("SELECT value FROM server_stats WHERE key='stats_json'")
+                srow = cur.fetchone()
+                if srow and srow[0]:
+                    loaded_files = list((json.loads(srow[0]) or {}).get('loadedFiles') or [])
+            except Exception:
+                loaded_files = []
 
             cur.execute('SELECT COUNT(1) FROM logs')
             total_logs = cur.fetchone()[0] or 0
@@ -5184,6 +6333,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                             'lastLockLine': 0,
                             'lastFailLine': 0,
                             'lastSuccessLine': 0,
+                            'lastFailTime': '',
                             'lastLockTime': '',
                             'lastSuccessTime': '',
                             'firstSeen': first_t or '',
@@ -5197,6 +6347,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                         u_entry['errors'] += cnt
                         if ln_val > u_entry['lastFailLine']:
                             u_entry['lastFailLine'] = ln_val
+                        if last_t and (not u_entry['lastFailTime'] or last_t > u_entry['lastFailTime']):
+                            u_entry['lastFailTime'] = last_t
                     else:
                         u_entry['success'] += cnt
                         if ln_val > u_entry['lastSuccessLine']:
@@ -5284,7 +6436,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                         SELECT subject_name, event_type, event_outcome, event_time, source_ip, line_num, SUBSTR(message, 1, 140)
                         FROM logs
                         WHERE subject_name IN ({placeholders})
-                        ORDER BY line_num ASC
+                        ORDER BY COALESCE(NULLIF(event_time, ''), '9999') ASC, line_num ASC
                     ''', batch_names)
                     for r_subj, r_type, r_out, r_time, r_ip, r_line, r_msg in cur.fetchall():
                         seq_list = user_sequences[r_subj]
@@ -5350,7 +6502,11 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     pattern_category = '☁️ Colisión de Migración IDaaS (Grid / Password / QA)'
                     pattern_root_cause = 'El usuario ya posee un autenticador activo (Grid Card, Password o Q&A) en el destino o la política del grupo restringe la sobreescritura durante la migración masiva.'
                 elif u['errors'] > 0 and u['success'] > 0:
-                    if u.get('lastSuccessLine') or u.get('lastFailLine'):
+                    lst_s = u.get('lastSuccessTime', '')
+                    lft_s = u.get('lastFailTime', '')
+                    if lst_s and lft_s and lst_s != lft_s:
+                        last_outcome = 'SUCCESS' if lst_s > lft_s else 'FAIL'
+                    elif u.get('lastSuccessLine') or u.get('lastFailLine'):
                         last_outcome = 'SUCCESS' if u.get('lastSuccessLine', 0) > u.get('lastFailLine', 0) else 'FAIL'
                     else:
                         last_outcome = seq[-1]['outcome'] if seq else 'FAIL'
@@ -5809,6 +6965,11 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'byKind': volumetry_by_kind
             }
 
+            admin_audit = _compute_admin_audit_telemetry(cur)
+            latency_telemetry = _compute_latency_telemetry(cur, loaded_files)
+            security_anomalies = _compute_security_anomalies(cur)
+            channel_telemetry = _compute_channel_telemetry(cur, users_map, total_logs)
+
             result_payload = {
                 'status': 'ready',
                 'activeDb': os.path.basename(db),
@@ -5819,6 +6980,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'uniqueValidUsers': len(users_map),
                 'usersWithErrors': sum(1 for u in users_map.values() if u['errors'] > 0),
                 'usersClean': sum(1 for u in users_map.values() if u['errors'] == 0),
+                'totalUserErrorEvents': sum(int(u.get('errors', 0) or 0) for u in users_map.values()),
                 'activeLockedUsers': active_locked_total,
                 'recoveredLockedUsers': recovered_locked_total,
                 'categoryUniqueUsers': {
@@ -5838,11 +7000,15 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'codeMatrix': code_matrix,
                 'dbHealth': db_health,
                 'tomcatHealth': tomcat_health,
-                'postMortem': post_mortem
+                'postMortem': post_mortem,
+                'adminAudit': admin_audit,
+                'latencyTelemetry': latency_telemetry,
+                'securityAnomalies': security_anomalies,
+                'channelTelemetry': channel_telemetry
             }
 
             try:
-                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v7', json.dumps(result_payload, ensure_ascii=False)))
+                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v8', json.dumps(result_payload, ensure_ascii=False)))
                 conn.commit()
             except Exception:
                 pass

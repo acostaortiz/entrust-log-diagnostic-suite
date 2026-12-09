@@ -85,11 +85,70 @@ window.computeSha256HexGlobal = computeSha256Hex;
 function buildForensicSealHex(scope, payloadObj) {
   const canonical = JSON.stringify({
     scope: String(scope || 'FORENSIC'),
-    suiteVersion: (typeof window !== 'undefined' && window.appState?.appVersion?.version) ? window.appState.appVersion.version : 'v3.17.2',
+    suiteVersion: (typeof window !== 'undefined' && window.appState?.appVersion?.version) ? window.appState.appVersion.version : 'v3.18.0',
     ...(payloadObj && typeof payloadObj === 'object' ? payloadObj : {})
   });
   return computeSha256Hex(canonical);
 }
+
+/**
+ * Enmascaramiento Global PII / GDPR-SUDEBAN (Cédulas, RIFs e IDs de Cliente)
+ */
+const _PII_SERVICE_USER_RE = /^(?:[A-Za-z0-9_.-]+\/)?(?:bmapiuser\d*|user_mele|miapro|apiuser\d*|system|unknown|local|admin|master|supersh)$/i;
+
+function isPiiMaskEnabled() {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('entrust_pii_mask_enabled') === '1';
+  } catch (e) {
+    return !!(typeof window !== 'undefined' && window.__piiMaskEnabled);
+  }
+}
+
+function _maskSingleIdPart(part) {
+  const s = String(part || '').trim();
+  const n = s.length;
+  if (n <= 2) return '*'.repeat(n);
+  if (n <= 4) return s.slice(0, -2) + '**';
+  return s.slice(0, -4) + '****';
+}
+
+function maskPiiUser(userStr, force = false) {
+  const s = String(userStr || '').trim();
+  if (!s) return s;
+  if (!force && !isPiiMaskEnabled()) return s;
+  if (_PII_SERVICE_USER_RE.test(s)) return s;
+  const slashIdx = s.indexOf('/');
+  if (slashIdx > 0) {
+    const prefix = s.slice(0, slashIdx);
+    const body = s.slice(slashIdx + 1);
+    if (!body) return s;
+    const maskedBody = body.includes('@')
+      ? body.split('@').map(_maskSingleIdPart).join('@')
+      : _maskSingleIdPart(body);
+    return `${prefix}/${maskedBody}`;
+  }
+  if (s.includes('@')) {
+    return s.split('@').map(_maskSingleIdPart).join('@');
+  }
+  return _maskSingleIdPart(s);
+}
+
+function maskPiiText(textStr, force = false) {
+  let s = String(textStr ?? '');
+  if (!s) return '';
+  if (!force && !isPiiMaskEnabled()) return s;
+  s = s.replace(/\b([A-Za-z0-9_.-]+\/[A-Za-z0-9_.@-]{3,})\b/g, (m, g1) => maskPiiUser(g1, true));
+  s = s.replace(/\b([VEJGvejg]-?\d{6,10}(?:@\d{6,11})?)\b/g, (m, g1) => maskPiiUser(g1, true));
+  s = s.replace(/(\b(?:for\s+user|user\s+name\s+or\s+alias|user\s+name|username|userid|user_id|subjectName|User)\s*(?:=|:|\bis\b)?\s*['"]?)([A-Za-z0-9_.@-]{4,})(['"]?)/gi, (full, pre, tok, suf) => {
+    if (_PII_SERVICE_USER_RE.test(tok) || /^(?:success|failed|error|active|locked|timeout|password|challenge)$/i.test(tok)) return full;
+    return `${pre}${maskPiiUser(tok, true)}${suf}`;
+  });
+  return s;
+}
+
+window.isPiiMaskEnabled = isPiiMaskEnabled;
+window.maskPiiUser = maskPiiUser;
+window.maskPiiText = maskPiiText;
 
 /**
  * APP.JS: Controlador Principal del Dashboard de Diagnóstico de Logs, Auditoría y Manuales
@@ -1624,12 +1683,12 @@ document.addEventListener('DOMContentLoaded', () => {
      ========================================================================== */
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
-    version: 'v3.16.3',
-    build: 622,
+    version: 'v3.18.0',
+    build: 626,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
-    gitCommit: 'EXEC-PDF-QA-3163',
+    gitCommit: 'FORENSICS-TELEMETRY-3180',
     gitBranch: 'main',
-    buildDate: '2026-11-26 14:55',
+    buildDate: '2026-12-08 17:45',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -1660,9 +1719,9 @@ document.addEventListener('DOMContentLoaded', () => {
       state.serverCapabilities = Array.isArray(liveVerPayload.capabilities) ? liveVerPayload.capabilities : [];
     }
 
-    const expectedVer = 'v3.16.3';
+    const expectedVer = 'v3.18.0';
     const liveCaps = state.serverCapabilities || [];
-    const backendMismatch = Boolean(liveVerPayload && (!liveVerPayload.serverCodeVersion || liveVerPayload.serverCodeVersion !== expectedVer || !liveCaps.includes('export-logs-csv-316')));
+    const backendMismatch = Boolean(liveVerPayload && (!liveVerPayload.serverCodeVersion || liveVerPayload.serverCodeVersion !== expectedVer || !liveCaps.includes('forensics-telemetry-3180')));
     state.backendOutdatedInMemory = backendMismatch;
 
     const badge = document.getElementById('app-version-badge');
@@ -2168,9 +2227,82 @@ document.addEventListener('DOMContentLoaded', () => {
   /* ==========================================================================
      0. CONTROLADOR DE TEMAS (MODO CLARO Y MODO OSCURO)
      ========================================================================== */
+  function updatePiiMaskButtonUi() {
+    const btn = document.getElementById('btn-toggle-pii-mask');
+    const on = isPiiMaskEnabled();
+    if (!btn) return;
+    if (on) {
+      btn.textContent = '🔒 PII Anonimizado (ON)';
+      btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
+      btn.style.color = '#ffffff';
+      btn.style.borderColor = '#10b981';
+    } else {
+      btn.textContent = '🛡️ Anonimizar PII';
+      btn.style.background = '';
+      btn.style.color = '';
+      btn.style.borderColor = '';
+    }
+  }
+
+  function refreshAllViewsForPiiToggle() {
+    updatePiiMaskButtonUi();
+    if (typeof renderLogTable === 'function') renderLogTable();
+    if (state.selectedLog && typeof renderDiagnosticPanel === 'function') renderDiagnosticPanel(state.selectedLog);
+    if (typeof renderUserAndIpAnalytics === 'function') renderUserAndIpAnalytics();
+    if (typeof renderOperationalTelemetryOverview === 'function') {
+      renderOperationalTelemetryOverview(window.UserTraceReport?.forensicMatrixData || null);
+    }
+    if (window.threatRadarEngine) {
+      const logsArr = state.logs || [];
+      ['threat-radar-overview-container', 'threat-radar-full-container', 'threat-radar-main-container'].forEach(cid => {
+        if (document.getElementById(cid)) window.threatRadarEngine.render(cid, logsArr);
+      });
+    }
+    if (window.UserTraceReport && document.getElementById('tab-user-items-list')) {
+      window.UserTraceReport.renderTabUserList();
+      if (window.UserTraceReport.activeTabSelectedUser) {
+        window.UserTraceReport.renderTabUserDetail(window.UserTraceReport.activeTabSelectedUser);
+      }
+    }
+    if (document.getElementById('exec-report-modal')?.classList.contains('active')) {
+      renderExecutiveReport();
+    }
+  }
+
+  function setPiiMaskEnabled(flag) {
+    const nextVal = Boolean(flag);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('entrust_pii_mask_enabled', nextVal ? '1' : '0');
+      }
+    } catch (e) {}
+    if (typeof window !== 'undefined') window.__piiMaskEnabled = nextVal;
+    refreshAllViewsForPiiToggle();
+  }
+
+  function togglePiiMaskGlobal() {
+    setPiiMaskEnabled(!isPiiMaskEnabled());
+  }
+
+  window.setPiiMaskEnabled = setPiiMaskEnabled;
+  window.togglePiiMaskGlobal = togglePiiMaskGlobal;
+
+  function initPiiToggle() {
+    updatePiiMaskButtonUi();
+    const piiBtn = document.getElementById('btn-toggle-pii-mask');
+    if (piiBtn && !piiBtn.__piiBound) {
+      piiBtn.__piiBound = true;
+      piiBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        togglePiiMaskGlobal();
+      });
+    }
+  }
+
   function initTheme() {
     const btn = document.getElementById('btn-toggle-theme');
     applyTheme(state.theme);
+    initPiiToggle();
 
     if (btn) {
       btn.addEventListener('click', (e) => {
@@ -2488,7 +2620,7 @@ document.addEventListener('DOMContentLoaded', () => {
       suiteLabel: 'Suite de Diagnóstico',
       confidentialUse: 'Confidencial — Para uso exclusivo de <strong>{client}</strong>.',
       digitalSeal: '🔒 <strong>SELLO DIGITAL DE AUTENTICIDAD & AUDITORÍA SHA-256:</strong>',
-      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.17.2',
+      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.18.0',
       onePageTitle: 'DICTAMEN EJECUTIVO DIRECTIVO — AUDITORÍA FORENSE ENTRUST',
       onePageHealth: 'Salud Operativa Clúster',
       onePageTraces: 'Trazas Procesadas',
@@ -2583,7 +2715,7 @@ document.addEventListener('DOMContentLoaded', () => {
       suiteLabel: 'Diagnostic Suite',
       confidentialUse: 'Confidential — For the exclusive use of <strong>{client}</strong>.',
       digitalSeal: '🔒 <strong>SHA-256 DIGITAL AUDIT & AUTHENTICITY SEAL:</strong>',
-      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.17.2',
+      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.18.0',
       onePageTitle: 'EXECUTIVE BOARD BRIEFING — ENTRUST FORENSIC AUDIT',
       onePageHealth: 'Cluster Health Index',
       onePageTraces: 'Processed Logs',
@@ -3523,7 +3655,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const totalUsersOne = fmOne ? Number(fmOne.uniqueValidUsers ?? validUsers.length) : Math.max(validUsers.length, consolidated.totalLogs > 0 ? (state.globalStreamMetrics?.totalUniqueUsers || 0) : 0);
             const errUsers = validUsers.filter(u => u.errors > 0 || u.isLocked);
             const errUsersTotalOne = fmOne ? Number(fmOne.usersWithErrors ?? errUsers.length) : errUsers.length;
-            const topErrUsersStr = errUsers.slice(0, 4).map(u => `<code>${escapeHtml(u.username)}</code> (${u.errors})`).join(', ') || (isEn ? '0 affected users' : '0 usuarios con fallos');
+            const topErrUsersStr = errUsers.slice(0, 4).map(u => `<code>${escapeHtml(maskPiiUser(u.username))}</code> (${u.errors})`).join(', ') || (isEn ? '0 affected users' : '0 usuarios con fallos');
             const infraHealthPartsEn = [
               oraCount > 0 ? `${oraCount.toLocaleString()} DB/JDBC incidents` : 'DB/Oracle HEALTHY (0 errors)',
               tomcatErrCount > 0 ? `${tomcatErrCount.toLocaleString()} Tomcat/JVM errors` : 'Tomcat/JVM HEALTHY'
@@ -4036,10 +4168,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!cm || !cm.code) return;
         const cStr = String(cm.code);
         if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(cStr)) return;
-        const diag = window.knowledgeBaseEngine.diagnoseLog(cStr, cStr);
         const failCnt = Number(cm.failCount || 0);
         const totCnt = Number(cm.totalInteractions || 0);
-        const isCrit = failCnt > 0 || cm.kind === 'ERROR_520' || (cm.kind === 'DATABASE_ORA' && !/^JDBC$/i.test(cStr));
+        const diagCtx = failCnt > 0 ? `${cStr} ERROR (${failCnt} fail)` : `${cStr} (0 fallos) INFO`;
+        const diag = window.knowledgeBaseEngine.diagnoseLog(diagCtx, cStr);
+        const isCrit = failCnt > 0 || cm.kind === 'ERROR_520' || (cm.kind === 'DATABASE_ORA' && !/^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector)$/i.test(cStr));
         allUniqueCodesMap.set(cStr, {
           code: cStr,
           count: totCnt,
@@ -4138,10 +4271,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const affectedUsersArr = Array.isArray(codeUsersEntry) ? codeUsersEntry : (codeUsersEntry.users || []);
       const affectedUsersTotalCount = Array.isArray(codeUsersEntry) ? codeUsersEntry.length : Math.max(affectedUsersArr.length, Number(codeUsersEntry.uniqueUsersCount || 0));
       const affectedUsersBadges = affectedUsersArr.length > 0
-        ? affectedUsersArr.slice(0, 8).map(u => `<span style="display:inline-block; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; padding:2px 5px; border-radius:4px; font-family:monospace; font-size:9px; font-weight:700; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:1px;">👤 ${escapeHtml(u.user)} (${u.count}x)</span>`).join(' ') + (affectedUsersTotalCount > 8 ? ` <span style="font-size:9px; color:#64748b; font-weight:bold;">+${(affectedUsersTotalCount - 8).toLocaleString()} más (${affectedUsersTotalCount.toLocaleString()} totales)</span>` : '')
+        ? affectedUsersArr.slice(0, 8).map(u => `<span style="display:inline-block; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; padding:2px 5px; border-radius:4px; font-family:monospace; font-size:9px; font-weight:700; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:1px;">👤 ${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join(' ') + (affectedUsersTotalCount > 8 ? ` <span style="font-size:9px; color:#64748b; font-weight:bold;">+${(affectedUsersTotalCount - 8).toLocaleString()} más (${affectedUsersTotalCount.toLocaleString()} totales)</span>` : '')
         : `<span style="font-size:9px; color:#64748b; font-family:monospace;">⚙️ Evento de Sistema / Sin usuario nominal</span>`;
 
-      const evidenceMetaHtml = `<div style="margin-top:4px; padding:4px 6px; background:#f1f5f9; border-left:2px solid #0284c7; border-radius:3px; font-family:monospace; font-size:9px; color:#334155;">📄 <strong>Evidencia:</strong> ${escapeHtml(sampleFile || 'Log')} (Línea #${sampleLine || 1} • ${escapeHtml(sampleTime || '-')})<br><span style="color:#0f172a;">${escapeHtml((sampleRaw || '').slice(0, 140))}</span></div>`;
+      const evidenceMetaHtml = `<div style="margin-top:4px; padding:4px 6px; background:#f1f5f9; border-left:2px solid #0284c7; border-radius:3px; font-family:monospace; font-size:9px; color:#334155;">📄 <strong>Evidencia:</strong> ${escapeHtml(sampleFile || 'Log')} (Línea #${sampleLine || 1} • ${escapeHtml(sampleTime || '-')})<br><span style="color:#0f172a;">${escapeHtml(maskPiiText(sampleRaw || '').slice(0, 140))}</span></div>`;
 
       let familyBadge = i18n.fam520Title;
       let familyColor = '#dc2626';
@@ -4200,7 +4333,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <span style="font-family:monospace; font-size:11px; color:#64748b; font-weight:bold;">${count.toLocaleString()} ${i18n.occurrences} (${pctStr})</span>
             </div>
             <div style="background:#0f172a; color:#f87171; padding:10px 12px; border-radius:6px; font-family:Consolas, Monaco, monospace; font-size:11px; line-height:1.5; margin-bottom:10px; word-break:break-all;">
-              [${escapeHtml(sampleFile || 'Log')} : Línea #${sampleLine || 1}] ${escapeHtml(sampleRaw)}
+              [${escapeHtml(sampleFile || 'Log')} : Línea #${sampleLine || 1}] ${escapeHtml(maskPiiText(sampleRaw))}
             </div>
             <div style="font-size:11px; color:#1e293b; margin-bottom:6px;">
               <strong style="color:#0a3d6d;">👥 Usuarios Afectados (${affectedUsersTotalCount.toLocaleString()}):</strong> ${affectedUsersBadges}
@@ -4245,6 +4378,8 @@ document.addEventListener('DOMContentLoaded', () => {
     displayTopCodes.forEach((item, idx) => {
       const idxNum = idx + 1;
       const { code, count, bDiag, pctStr, affectedUsersBadges, familyBadge, familyColor, typeBadge, docLink } = resolveIncidentDisplayMeta(item);
+      const failItemCnt = Number(item.failCount || 0);
+      const occSubHtml = `<div style="font-size:9px; color:${failItemCnt > 0 ? '#dc2626' : '#15803d'}; font-weight:700; margin-top:2px;">${failItemCnt.toLocaleString()} fallos</div>`;
       topCodesHtml += `
         <tr style="page-break-inside:avoid; break-inside:avoid; background:${idxNum % 2 === 0 ? '#ffffff' : '#f8fafc'};">
           <td style="padding:8px 6px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:${familyColor}; text-align:center;">
@@ -4255,7 +4390,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ${escapeHtml(bDiag.title || code)}
             <div style="margin-top:4px;">${affectedUsersBadges}</div>
           </td>
-          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; text-align:center; font-weight:bold; color:${familyColor}; font-family:monospace;">${count.toLocaleString()} (${pctStr})</td>
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; text-align:center; font-weight:bold; color:${familyColor}; font-family:monospace;">${count.toLocaleString()} (${pctStr})${occSubHtml}</td>
           <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; color:#475569;">
             ${escapeHtml(bDiag.rootCause)}
             ${docLink}
@@ -4293,6 +4428,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const usersCleanCount = fmData
       ? Number(fmData.usersClean ?? Math.max(0, totalValidUsersCount - usersWithErrorsCount))
       : Math.max(0, totalValidUsersCount - usersWithErrorsCount);
+    const lockedUsersCount = (fmData && typeof fmData.activeLockedUsers === 'number')
+      ? fmData.activeLockedUsers
+      : sortedForensicUsers.filter(u => u.isLocked).length;
+    const recoveredLockCount = (fmData && typeof fmData.recoveredLockedUsers === 'number')
+      ? fmData.recoveredLockedUsers
+      : sortedForensicUsers.filter(u => u.hadHistoricalLock && !u.isLocked).length;
 
     let userCensusReportRowsHtml = '';
     sortedForensicUsers.slice(0, 40).forEach((u, uIdx) => {
@@ -4308,12 +4449,13 @@ document.addEventListener('DOMContentLoaded', () => {
               : `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">✅ 100% EXITOSO</span>`)));
       const uCodesBadges = Object.entries(u.codes || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([c, n]) => `<code style="display:inline-block; margin:1px 2px 1px 0; line-height:1.3; background:#f1f5f9; border:1px solid #cbd5e1; padding:1px 4px; border-radius:3px; font-size:9px;">${escapeHtml(c)}(${n})</code>`).join(' ');
       const rawSeqStr = u.compressedPattern || (u.sequence || []).slice(0, 6).map(s => `Solicitud #${s.step}: [${s.code}] (${s.outcome})`).join(' -> ') || 'Operación Única';
-      const uSeqStr = String(rawSeqStr).replace(/\s*➔\s*/g, ' -> ');
+      const uSeqStr = maskPiiText(String(rawSeqStr).replace(/\s*➔\s*/g, ' -> '));
       const uPatCatStr = String(u.patternCategory || 'Operación Nominal').replace(/\s*➔\s*/g, ' -> ');
+      const uDisplayUser = maskPiiUser(u.username);
       userCensusReportRowsHtml += `
         <tr style="background:${uIdx % 2 === 0 ? '#ffffff' : '#f8fafc'}; page-break-inside:avoid; break-inside:avoid;">
           <td style="padding:7px 6px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:#0a3d6d; font-size:10px;">
-            👤 ${escapeHtml(u.username)}<br>
+            👤 ${escapeHtml(uDisplayUser)}<br>
             <span style="font-size:8.5px; color:#64748b;">IP: ${escapeHtml(Array.from(u.ips || []).join(', ') || 'local')}</span>
           </td>
           <td style="padding:7px 6px; border:1px solid #cbd5e1; text-align:center; font-family:monospace; font-size:10px;">
@@ -4351,7 +4493,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <strong style="color:#0369a1;">👥 Total Usuarios Nominales Reales:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#0a3d6d;">${totalValidUsersCount.toLocaleString()}</span> (Depuración estricta anti-alucinación)
           </div>
           <div style="background:#fef2f2; border:1px solid #fecaca; padding:8px 12px; border-radius:6px; font-size:11px;">
-            <strong style="color:#b91c1c;">🚨 Usuarios con Errores / Bloqueos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#dc2626;">${usersWithErrorsCount.toLocaleString()}</span>
+            <strong style="color:#b91c1c;">🚨 Usuarios con Errores / Bloqueos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#dc2626;">${usersWithErrorsCount.toLocaleString()}</span> <span style="font-size:9.5px; color:#64748b; font-weight:700;">(${lockedUsersCount.toLocaleString()} 🔒 activos · ${recoveredLockCount.toLocaleString()} 🔄 recuperados)</span>
           </div>
           <div style="background:#f0fdf4; border:1px solid #bbf7d0; padding:8px 12px; border-radius:6px; font-size:11px;">
             <strong style="color:#15803d;">✅ Usuarios 100% Exitosos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#16a34a;">${usersCleanCount.toLocaleString()}</span>
@@ -4529,17 +4671,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const topFailedUsersPills = sortedForensicUsers
       .filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock)
       .slice(0, 5)
-      .map(u => `<span class="rpt-user-pill" style="display:inline-block; max-width:100%; background:#ffffff; color:#991b1b; border:1px solid #fecaca; border-radius:4px; padding:2px 6px; font-family:Consolas, monospace; font-size:9.5px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">${u.isLocked ? '🔒 ' : ''}${escapeHtml(u.username)} (${u.errors})</span>`)
+      .map(u => `<span class="rpt-user-pill" style="display:inline-block; max-width:100%; background:#ffffff; color:#991b1b; border:1px solid #fecaca; border-radius:4px; padding:2px 6px; font-family:Consolas, monospace; font-size:9.5px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">${u.isLocked ? '🔒 ' : ''}${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`)
       .join('');
     const topUsersChipsBlock = topFailedUsersPills
       ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 8px 0;">${topFailedUsersPills}</div>`
       : '';
-    const lockedUsersCount = (fmData && typeof fmData.activeLockedUsers === 'number')
-      ? fmData.activeLockedUsers
-      : sortedForensicUsers.filter(u => u.isLocked).length;
-    const recoveredLockCount = (fmData && typeof fmData.recoveredLockedUsers === 'number')
-      ? fmData.recoveredLockedUsers
-      : sortedForensicUsers.filter(u => u.hadHistoricalLock && !u.isLocked).length;
     const dynamicPhase1Html = (usersWithErrorsCount > 0 || count520Total > 0 || countAudTotal > 0 || countTomcatErrTotal > 0)
       ? `<div style="margin-bottom:6px;">• Auditar ${lockedUsersCount > 0 ? `<strong>${lockedUsersCount}</strong> cuenta(s) bloqueada(s) activa(s) y ` : ''}<strong>${usersWithErrorsCount}</strong> cuenta(s) con fallos registrados${recoveredLockCount > 0 ? ` (${recoveredLockCount} con bloqueo previo recuperado)` : ''}:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar <strong>${count520Total.toLocaleString()}</strong> errores <code>5xxxxx/520xxx</code>, <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallos Tomcat/JVM y <strong>${countAudTotal.toLocaleString()}</strong> eventos <code>AUDxxx</code>.</div><div>• Validar accesos administrativos y trazas de sistema (${countSysOrIdaasTotal.toLocaleString()} eventos).</div>`
       : `• Operación inmediata sin bloqueos críticos activos (0 cuentas bloqueadas).<br>• Mantener monitoreo preventivo sobre servicios de autenticación Entrust IdentityGuard OnPremise.`;
@@ -4556,17 +4692,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dbIncidentsReal > 0 || countTomcatErrTotal > 0) { verdictLevel = 'ALTO'; verdictColor = '#dc2626'; verdictBg = '#fef2f2'; verdictIcon = '🚨'; }
     else if (lockedUsersCount > 0 || recoveredLockCount > 0 || count520Total > 0) { verdictLevel = 'MEDIO'; verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '⚠️'; }
     const topThreeHtml = sortedIncidents.slice(0, 3).map((it, i) => `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #cbd5e1; font-size:11px;"><span><strong>${i + 1}.</strong> <code>${escapeHtml(it.code)}</code></span><strong style="font-family:monospace;">${it.count.toLocaleString()} (${formatPctStr(it.count, totalCount)})</strong></div>`).join('') || `<div style="font-size:11px; color:#64748b;">Sin códigos de error en la muestra.</div>`;
-    const priorityUsersHtml = sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock).slice(0, 8).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:2px 3px 0 0; padding:2px 7px; border-radius:10px; font-family:monospace; font-size:10px; font-weight:800; background:${u.isLocked ? '#ffe4e6' : '#fef3c7'}; color:${u.isLocked ? '#be123c' : '#92400e'}; border:1px solid ${u.isLocked ? '#fda4af' : '#fcd34d'};">${u.isLocked ? '🔒' : (u.hadHistoricalLock ? '🔄' : '⚠️')} ${escapeHtml(u.username)} (${u.errors})</span>`).join('') || '<span style="font-size:10.5px; color:#15803d; font-weight:700;">Ninguna: todos los usuarios sin fallas.</span>';
+    const priorityUsersHtml = sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock).slice(0, 8).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:2px 3px 0 0; padding:2px 7px; border-radius:10px; font-family:monospace; font-size:10px; font-weight:800; background:${u.isLocked ? '#ffe4e6' : '#fef3c7'}; color:${u.isLocked ? '#be123c' : '#92400e'}; border:1px solid ${u.isLocked ? '#fda4af' : '#fcd34d'};">${u.isLocked ? '🔒' : (u.hadHistoricalLock ? '🔄' : '⚠️')} ${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`).join('') || '<span style="font-size:10.5px; color:#15803d; font-weight:700;">Ninguna: todos los usuarios sin fallas.</span>';
+    const userFailureScopeTotal = (fmData && typeof fmData.totalUserErrorEvents === 'number')
+      ? fmData.totalUserErrorEvents
+      : sortedForensicUsers.reduce((acc, u) => acc + Number(u.errors || 0), 0);
     const executiveVerdictHtml = `
       <div style="background:${verdictBg}; border:1.5px solid ${verdictColor}; border-left:8px solid ${verdictColor}; border-radius:8px; padding:16px 18px; margin-bottom:22px; page-break-inside:avoid; break-inside:avoid;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div style="font-size:15px; font-weight:900; color:${verdictColor};">${verdictIcon} VEREDICTO EJECUTIVO — NIVEL DE RIESGO ${verdictLevel}</div>
-          <div style="font-size:10px; color:#475569; font-family:monospace;">Basado en ${totalCount.toLocaleString()} eventos • ${totalValidUsersCount} usuarios nominales</div>
+          <div style="font-size:10px; color:#475569; font-family:monospace;">Basado en ${totalCount.toLocaleString()} eventos • ${totalValidUsersCount.toLocaleString()} usuarios nominales</div>
         </div>
         <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:16px;">
           <div style="font-size:11.5px; color:#1e293b; line-height:1.55;">
-            <div>• <strong>${usersWithErrorsCount}</strong> de <strong>${totalValidUsersCount}</strong> usuarios presentan fallas; <strong>${lockedUsersCount}</strong> con bloqueo activo${recoveredLockCount > 0 ? ` (<strong>${recoveredLockCount}</strong> con bloqueo previo recuperado)` : ''}.</div>
+            <div>• <strong>${usersWithErrorsCount.toLocaleString()}</strong> de <strong>${totalValidUsersCount.toLocaleString()}</strong> usuarios presentan fallas; <strong>${lockedUsersCount.toLocaleString()}</strong> con bloqueo activo${recoveredLockCount > 0 ? ` (<strong>${recoveredLockCount.toLocaleString()}</strong> con bloqueo previo recuperado)` : ''}.</div>
             <div>• Fallos <code>520xxxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>Tomcat/JVM</code>: <strong>${countTomcatErrTotal.toLocaleString()}</strong> • <code>AUD</code>: <strong>${countAudTotal.toLocaleString()}</strong> (${countAudCritTotal.toLocaleString()} críticos).</div>
+            <div style="font-size:10px; color:#475569; margin-top:2px;">ℹ️ Alcance: Incidentes globales del clúster = <strong>${criticalLogsCount.toLocaleString()}</strong> (incluye contenedor Tomcat/JVM y sistema); fallas atribuibles a usuarios nominales en Censo CSV = <strong>${userFailureScopeTotal.toLocaleString()}</strong>.</div>
             <div>• Base de datos: <strong>${dbIncidentsReal === 0 ? 'SALUDABLE (0 errores ORA/JDBC)' : dbIncidentsReal.toLocaleString() + ' incidentes de persistencia'}</strong> • Tomcat/JVM: <strong>${countTomcatErrTotal === 0 ? 'SALUDABLE' : countTomcatErrTotal.toLocaleString() + ' fallos críticos'}</strong>.</div>
             <div>• Índice de salud de la muestra: <strong>${healthValStr}</strong>.</div>
             <div style="margin-top:8px;"><span style="font-size:10px; font-weight:800; color:#0a3d6d; text-transform:uppercase;">Cuentas a atender primero:</span><br>${priorityUsersHtml}</div>
@@ -4784,14 +4924,20 @@ document.addEventListener('DOMContentLoaded', () => {
     `;
 
     // Construir Sección 3: Matriz Forense Completa de Errores Críticos (520xxx / 5xxxxx / ORA-JDBC / Tomcat-JVM / AUD-Fail)
-    const isCriticalReportItem = (i) => (
-      Number(i.failCount || 0) > 0
-      || numericEntrustRe.test(i.code)
-      || /^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(i.code)
-      || strictCriticalTomcatRe.test(i.code)
-      || /^(?:AUD110|AUD125|AUD126|AUD127|AUD150|AUD153|AUD154|AUD2309|AUD4005|AUD6002|SSH-FAIL)$/i.test(i.code)
-      || (i.level === 'CRITICAL' && !/^(?:JDBC|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL)$/i.test(i.code))
-    );
+    const isCriticalReportItem = (i) => {
+      const fails = Number(i.failCount || 0);
+      if (fails === 0 && /^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL)$/i.test(i.code)) {
+        return false;
+      }
+      return (
+        fails > 0
+        || numericEntrustRe.test(i.code)
+        || /^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(i.code)
+        || strictCriticalTomcatRe.test(i.code)
+        || /^(?:AUD110|AUD125|AUD126|AUD127|AUD150|AUD153|AUD154|AUD2309|AUD4005|AUD6002|SSH-FAIL)$/i.test(i.code)
+        || (i.level === 'CRITICAL' && !/^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL)$/i.test(i.code))
+      );
+    };
     const incidents520 = sortedIncidents.filter(isCriticalReportItem).sort((a, b) => (Number(b.failCount || b.count) - Number(a.failCount || a.count))).slice(0, 500);
     const critSectionTotal = count520Total + countOraTotal + countTomcatErrTotal + countAudCritTotal + countOtherCritTotal;
     let rows520Html = '';
@@ -4809,7 +4955,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const affectedUsersArr = Array.isArray(codeUsersEntry520) ? codeUsersEntry520 : (codeUsersEntry520.users || []);
       const affectedUsersTotal520 = Array.isArray(codeUsersEntry520) ? codeUsersEntry520.length : Math.max(affectedUsersArr.length, Number(codeUsersEntry520.uniqueUsersCount || 0));
       const userPills = affectedUsersArr.length > 0
-        ? affectedUsersArr.slice(0, 5).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:3px; font-family:monospace; font-size:9px; font-weight:700; margin:1px;">👤 ${escapeHtml(u.user)} (${u.count}x)</span>`).join(' ') + (affectedUsersTotal520 > 5 ? ` <span style="font-size:9px; color:#64748b;">+${(affectedUsersTotal520 - 5).toLocaleString()} (${affectedUsersTotal520.toLocaleString()} totales)</span>` : '')
+        ? affectedUsersArr.slice(0, 5).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:3px; font-family:monospace; font-size:9px; font-weight:700; margin:1px;">👤 ${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join(' ') + (affectedUsersTotal520 > 5 ? ` <span style="font-size:9px; color:#64748b;">+${(affectedUsersTotal520 - 5).toLocaleString()} (${affectedUsersTotal520.toLocaleString()} totales)</span>` : '')
         : '<span style="font-size:9px; color:#64748b; font-family:monospace;">Sin usuario nominal / Error de socket de motor</span>';
 
       rows520Html += `
@@ -4894,7 +5040,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div><strong style="color:#0a3d6d;">${i18n.dossier}</strong> EXP-FORENSIC-ENTRUST-2026-V5</div>
             <div><strong style="color:#0f172a;">${i18n.issueDate}</strong> ${dateStr}</div>
             <div><strong style="color:#0f172a;">${i18n.leadAuditor}</strong> ${i18n.signatureName}</div>
-            <div style="margin-top:4px;"><span style="display:inline-block; white-space:nowrap; background:#fef2f2; color:#dc2626; border:1px solid #f87171; padding:2px 8px; border-radius:3px; font-weight:800; font-size:9.5px;">${i18n.confidential}</span></div>
+            <div style="margin-top:4px;"><span style="display:inline-block; white-space:nowrap; background:#fef2f2; color:#dc2626; border:1px solid #f87171; padding:2px 8px; border-radius:3px; font-weight:800; font-size:9.5px;">${i18n.confidential}</span>${isPiiMaskEnabled() ? ' <span style="display:inline-block; white-space:nowrap; background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; padding:2px 8px; border-radius:3px; font-weight:800; font-size:9.5px; margin-left:4px;">🔒 MODO ANONIMIZADO PII (GDPR / SUDEBAN)</span>' : ''}</div>
           </div>
         </div>
 
@@ -5042,6 +5188,9 @@ document.addEventListener('DOMContentLoaded', () => {
         <!-- Sección 7: Cronología & Mapa de Calor Temporal -->
         <div id="rpt-sec-heatmap" class="rpt-s-tec">${generateTimelineHeatmapHtml(targetLogs)}</div>
 
+        <!-- Sección 7B: Telemetría Operativa v3.18.0 (Latencia Real p95/p99, Consola Admin 8444 vs API 8443, Canales & Anomalías SOC) -->
+        ${buildOperationalTelemetryReportSectionHtml(fmData)}
+
         <!-- Sección 8: Plan Estratégico de Remediación en 3 Fases (100% Basado en Evidencia) -->
         <div id="rpt-sec-roadmap" class="rpt-s-tec" style="margin-top:20px;">
           <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
@@ -5142,7 +5291,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <!-- Sello SHA-256 de Autenticidad -->
           <div style="margin-top:16px; padding:10px 14px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; font-size:10px; color:#475569; font-family:monospace; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <span style="word-break:break-all;">${i18n.digitalSeal} ${buildForensicSealHex('FORENSIC-REPORT', { client: activeClient?.name || 'Entrust', version: activeClient?.version || '', dateStamp: new Date().toISOString().slice(0, 10), totalLogs: totalCount, totalErrors: criticalLogsCount, totalWarnings: warningLogsCount, fileCount: consolidated.fileCount || 1, activeLockedUsers: lockedUsersCount, topCodes: sortedIncidents.slice(0, 10).map(x => `${x.code}:${x.count}`) })}</span>
-            <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || 'v3.17.2'))}</span>
+            <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || 'v3.18.0'))}</span>
           </div>
         </div>
       </div>
@@ -5301,9 +5450,19 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    const mdFailCountByCode = {};
+    if (mdFm && Array.isArray(mdFm.codeMatrix)) {
+      mdFm.codeMatrix.forEach(cm => {
+        if (cm && cm.code) mdFailCountByCode[String(cm.code)] = Number(cm.failCount || 0);
+      });
+    }
     const mdSortedCodes = Array.from(allGroupedCodes.entries()).sort((a, b) => b[1] - a[1]);
     mdSortedCodes.slice(0, 60).forEach(([code, count]) => {
-      const rawDiag = window.knowledgeBaseEngine.diagnoseLog(code, code);
+      const mdFailCnt = mdFailCountByCode[code] || 0;
+      const mdDiagCtx = (mdFailCnt === 0 && /^(?:JdbcCardRepository|JdbcRepository|PoolConnector|JDBC)$/i.test(code))
+        ? `INFO [${code}] connection nominal (0 fallos)`
+        : code;
+      const rawDiag = window.knowledgeBaseEngine.diagnoseLog(mdDiagCtx, code);
       const diag = getBilingualDiagnostic(rawDiag, code, rawDiag.category, isEn);
       const pct = ((count / Math.max(1, totalCount)) * 100).toFixed(2);
       let fam = 'SSH/OS/SYS';
@@ -5312,16 +5471,18 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (/^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(code)) fam = 'ORA';
       else if (/^(?:TOMCAT_|JVM_)/i.test(code)) fam = 'Tomcat/JVM';
       else if (isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(code)) fam = 'IDaaS';
-      const uList = (mdCodeUsers[code] || []).slice(0, 5).map(u => `${u.user}(${u.count}x)`).join(', ');
+      const uList = (mdCodeUsers[code] || []).slice(0, 5).map(u => `${maskPiiUser(u.user)}(${u.count}x)`).join(', ');
       md += `| \`[${code}]\` *(${fam})* | **${diag.title || code}**<br>${diag.meaning || ''}${uList ? `<br>*Usuarios:* \`${uList}\`` : ''} | **${count.toLocaleString()}** | ${pct}% |\n`;
     });
 
     md += `\n---\n\n`;
-    md += `### 5. ${isEn ? 'USER CENSUS & REQUEST SEQUENCE PATTERNS (REQUEST 1 -> REQUEST N)' : 'CENSO FORENSE DE USUARIOS & SECUENCIA DE SOLICITUDES (SOLICITUD 1 ➔ SOLICITUD N)'}\n\n`;
+    md += `### 5. ${isEn ? 'USER CENSUS & REQUEST SEQUENCE PATTERNS (REQUEST 1 -> REQUEST N)' : 'CENSO FORENSE DE USUARIOS & SECUENCIA DE SOLICITUDES (SOLICITUD 1 ➔ SOLICITUD N)'}${isPiiMaskEnabled() ? ' *(Modo Anonimizado PII)*' : ''}\n\n`;
     md += `| ${isEn ? 'User' : 'Usuario'} | ${isEn ? 'Total Txs' : 'Total Txs'} | ${isEn ? 'Success / Fail' : 'Éxito / Falla'} | ${isEn ? 'Pattern & Request Sequence' : 'Patrón y Secuencia (Solicitud 1 ➔ Solicitud N)'} |\n`;
     md += `| :--- | :---: | :---: | :--- |\n`;
     mdUsers.sort((a, b) => (b.errors - a.errors) || (b.totalEvents - a.totalEvents)).slice(0, 40).forEach(u => {
-      md += `| \`${u.username}\` | ${u.totalEvents} | ✔${u.successes} / ✖${u.errors} | **${u.patternCategory || 'Nominal'}**: \`${u.compressedPattern || 'N/A'}\` |\n`;
+      const mdUserDisp = maskPiiUser(u.username);
+      const mdPatDisp = maskPiiText(u.compressedPattern || 'N/A');
+      md += `| \`${mdUserDisp}\` | ${u.totalEvents} | ✔${u.successes} / ✖${u.errors} | **${u.patternCategory || 'Nominal'}**: \`${mdPatDisp}\` |\n`;
     });
 
     md += `\n---\n\n`;
@@ -5467,8 +5628,10 @@ document.addEventListener('DOMContentLoaded', () => {
       /^(?:AUD154|AUD155|AUD150|5201000|5202404|ORA-\d+|JDBC_SQL_EXCEPTION|SQL_EXCEPTION)$/,
       /\b(?:Connection pool|SQLException|JdbcCardRepository|BlobAccess)\b/i
     );
-    const pushCodes = getDetectedCodes(/^(?:AUD2309|5209525|AUD5106)$/, /\b(?:Failed delivery|Transaction Verification)\b/i);
-    const samlCodes = getDetectedCodes(/(?:SAML|OIDC|OAuth2|AUD160)/i, /\b(?:Assertion|X\.?509)\b/i);
+    const pushCodes = getDetectedCodes(/^(?:AUD2309|5209525)$/, /\b(?:Failed delivery|Push\s*Gateway)\b/i);
+    const samlCodes = getDetectedCodes(/(?:SAML|OIDC|OAuth2)/i, /\bSAML\s+Assertion\b/i);
+    const licenseCodes = getDetectedCodes(/^(?:AUD5101|AUD5102|AUD5103|AUD5104|AUD5105|AUD5106|AUD5107|AUD5108|AUD5109|AUD5110)$/i, /\b(?:License Over Expiry|Transaction Verification with Soft Token License|License.*Expir)\b/i);
+    const certAuditCodes = getDetectedCodes(/^(?:AUD160|AUD161)$/i, /\bCertificate\s+(?:Near\s+Expiry|Expired)\b/i);
 
     const hasMetricCode = (re) => (
       targetLogs.some(l => re.test(`${l.entrustCode || ''} ${l.message || ''}`)) ||
@@ -5559,6 +5722,24 @@ document.addEventListener('DOMContentLoaded', () => {
         items.push(`<li><strong>SAML 2.0 Certificates & NTP Synchronization:</strong> Expired SAML assertions or invalid signature checks detected (code(s) ${codeStr}). Inspect X.509 signing certificate expiry in ${consoleTitle} and verify NTP server clock synchronization. <em style="color:#64748b; font-size:11px;">(Ref. ${platformTitle} Federation Guide: Section 6.4 - SAML SSO Lifecycle)</em></li>`);
       } else {
         items.push(`<li><strong>Verificación de Certificados SAML 2.0 y Tiempo NTP:</strong> Se detectaron aserciones SAML expiradas o firmas inválidas (código(s) ${codeStr}). Se sugiere validar la fecha de vencimiento del certificado de firma X.509 en la ${consoleTitle} y verificar la sincronización del reloj de servidor mediante NTP. <em style="color:#64748b; font-size:11px;">(Ref. Guía de Federación ${platformTitle}: Sección 6.4 - SAML SSO Lifecycle)</em></li>`);
+      }
+    }
+
+    if (licenseCodes.length > 0) {
+      const codeStr = licenseCodes.join(' / ');
+      if (isEn) {
+        items.push(`<li><strong>Entrust Soft Token / Transaction Verification License Renewal:</strong> License expiration or limit alert detected (code(s) ${codeStr}). Verify active entitlements for <em>Transaction Verification with Soft Tokens</em> in ${consoleTitle} (<code>Administration &gt; Licensing</code>) and install the updated license file from Entrust Licensing Portal before service interruption. <em style="color:#64748b; font-size:11px;">(Ref. ${platformTitle} Audited Event Reference: Section AUD5101-AUD5110)</em></li>`);
+      } else {
+        items.push(`<li><strong>Renovación de Licenciamiento Entrust (Transaction Verification / Soft Tokens):</strong> Se detectaron alertas de vencimiento o expiración de licencia (código(s) ${codeStr}). Validar inmediatamente la vigencia de <em>Transaction Verification with Soft Tokens</em> en ${consoleTitle} (<code>Administración &gt; Licencias</code>) y cargar el archivo de licencia actualizado para evitar interrupción operativa en transacciones firmadas. <em style="color:#64748b; font-size:11px;">(Ref. Audited Event Reference ${platformTitle}: AUD5101-AUD5110)</em></li>`);
+      }
+    }
+
+    if (certAuditCodes.length > 0) {
+      const codeStr = certAuditCodes.join(' / ');
+      if (isEn) {
+        items.push(`<li><strong>Keystore X.509 Certificate Renewal (Pre-Expiry Alert):</strong> Certificate nearing expiry or expired in the IdentityGuard Keystore (code(s) ${codeStr}). Inspect monitored certificates via <code>keytool -list -v -keystore $IG_HOME/etc/keystore</code> and in ${consoleTitle}, generate the CSR/renewal, and rotate certificates across all cluster nodes before the 30-day expiry window closes. <em style="color:#64748b; font-size:11px;">(Ref. ${platformTitle} Admin WebHelp: Certificate Management &amp; AUD160/AUD161)</em></li>`);
+      } else {
+        items.push(`<li><strong>Renovación Preventiva de Certificados X.509 en Keystore:</strong> Certificado próximo a vencer o vencido detectado en el repositorio de llaves (código(s) ${codeStr}). Inspeccionar el keystore mediante <code>keytool -list -v -keystore $IG_HOME/etc/keystore</code> y en ${consoleTitle}, emitir la renovación y rotar el certificado en todos los nodos del clúster antes del vencimiento. <em style="color:#64748b; font-size:11px;">(Ref. WebHelp ${platformTitle}: Certificate Management &amp; AUD160/AUD161)</em></li>`);
       }
     }
 
@@ -6616,7 +6797,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div><span class="badge-sev ${log.level}">${log.level}</span></div>
         <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><span class="badge-client font-mono" style="font-size:0.7rem; background:rgba(99,102,241,0.22); color:#a5b4fc; padding:2px 6px; border-radius:4px; font-weight:600; border:1px solid rgba(99,102,241,0.4); display:inline-block; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(clientName)}">🏢 ${escapeHtml(clientName)}</span></div>
         <div class="font-mono" style="font-size:0.78rem; color:#38bdf8; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(log.service)}</div>
-        <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color:#f8fafc; font-weight:500;">${escapeHtml(log.message)}</div>
+        <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color:#f8fafc; font-weight:500;">${escapeHtml(maskPiiText(log.message))}</div>
         <div style="font-size:0.75rem; color:#cbd5e1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${log.diagnostic?.matched ? '🧠 Entrust KB' : log.type}</div>
       `;
 
@@ -6813,7 +6994,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         <div class="diag-kpi-tile ${kpiUserAccent}">
           <div class="diag-kpi-label">👤 Identidad & Origen Red</div>
-          <div class="diag-kpi-value" style="${isNominalUser ? (isHigh ? 'color:#dc2626;' : 'color:var(--accent-cyan);') : ''}">${escapeHtml(userDisplay)}</div>
+          <div class="diag-kpi-value" style="${isNominalUser ? (isHigh ? 'color:#dc2626;' : 'color:var(--accent-cyan);') : ''}">${escapeHtml(isNominalUser ? maskPiiUser(userDisplay) : userDisplay)}</div>
           <div class="diag-kpi-sub">🌐 ${escapeHtml(ipOrHostDisplay)}</div>
         </div>
       </div>
@@ -6831,7 +7012,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           <button type="button" class="diag-trace-copy-btn" id="btn-copy-raw-trace" title="Copiar registro crudo al portapapeles">📋 Copiar Traza</button>
         </div>
-        <pre class="diag-trace-pre">${escapeHtml(rawText)}</pre>
+        <pre class="diag-trace-pre">${escapeHtml(maskPiiText(rawText))}</pre>
       </div>
 
       <div class="diag-analysis-grid">
@@ -8125,6 +8306,9 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
                 state.globalStreamMetrics.totalUniqueUsers = Math.max(state.globalStreamMetrics.totalUniqueUsers || 0, fm.uniqueValidUsers);
                 renderUserAndIpAnalytics();
               }
+              if (typeof renderOperationalTelemetryOverview === 'function') {
+                renderOperationalTelemetryOverview(fm || null);
+              }
             }).catch(() => {});
           }
         }
@@ -9406,7 +9590,312 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         balanceContainer.innerHTML = html;
       }
     }
+    if (typeof renderOperationalTelemetryOverview === 'function') {
+      renderOperationalTelemetryOverview(window.UserTraceReport?.forensicMatrixData || null);
+    }
   }
+
+  function buildOperationalTelemetryReportSectionHtml(fm) {
+    if (!fm || (!fm.latencyTelemetry && !fm.adminAudit && !fm.channelTelemetry && !fm.securityAnomalies)) {
+      return '';
+    }
+    const lat = fm.latencyTelemetry || {};
+    const latSum = lat.summary || { txCount: 0, avgMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 };
+    const latNodes = Array.isArray(lat.byNode) ? lat.byNode : [];
+    const latOps = Array.isArray(lat.byOperation) ? lat.byOperation : [];
+    const latHourly = (Array.isArray(lat.hourlyLatency) ? lat.hourlyLatency : [])
+      .filter(h => Number(h.threadPoolWarnings || 0) > 0 || Number(h.p95Ms || 0) > 0)
+      .slice(-8);
+
+    const adm = fm.adminAudit || {};
+    const ch = fm.channelTelemetry || {};
+    const anom = fm.securityAnomalies || {};
+    const anomSum = anom.summary || { totalBurstUsers: 0, multiIpUsers: 0, totalIpSpikes: 0, highestSeverity: 'NOMINAL' };
+
+    const latNodeRows = latNodes.slice(0, 8).map((n, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-weight:700;">🖥️ ${escapeHtml(n.nodeName || 'Principal')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(n.txCount || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(n.avgMs || 0)} ms</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; font-weight:800; color:${Number(n.p95Ms || 0) >= 1500 ? '#dc2626' : '#0369a1'};">${Number(n.p95Ms || 0)} ms</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(n.p99Ms || 0)} ms</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(n.maxMs || 0)} ms</td>
+      </tr>`).join('');
+
+    const latOpRows = latOps.slice(0, 6).map((o, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-weight:700;">${escapeHtml(o.operation || 'Auth API')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(o.txCount || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(o.avgMs || 0)} ms</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; font-weight:800;">${Number(o.p95Ms || 0)} ms</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(o.p99Ms || 0)} ms</td>
+      </tr>`).join('');
+
+    const hourlyCorrPills = latHourly.length > 0
+      ? latHourly.map(h => `<span style="display:inline-block; background:${Number(h.threadPoolWarnings || 0) > 0 ? '#fff7ed' : '#f1f5f9'}; border:1px solid ${Number(h.threadPoolWarnings || 0) > 0 ? '#fdba74' : '#cbd5e1'}; border-radius:4px; padding:2px 6px; font-family:monospace; font-size:9px; margin:2px 3px 0 0;"><strong>${escapeHtml(h.hour)}:</strong> p95=${Number(h.p95Ms || 0)}ms${Number(h.threadPoolWarnings || 0) > 0 ? ` · ☕Pool:${Number(h.threadPoolWarnings).toLocaleString()}` : ''}</span>`).join('')
+      : '<span style="font-size:10px; color:#64748b;">Sin correlación horaria registrada.</span>';
+
+    const admHumanRows = (adm.humanAdminActors || []).slice(0, 6).map((a, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">👤 ${escapeHtml(maskPiiUser(a.actor || ''))}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:center; font-family:monospace;">${escapeHtml(a.port || '8444')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(a.total || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-size:9.5px; font-family:monospace;">${escapeHtml(Object.entries(a.codes || {}).map(([k, v]) => `${k}:${v}`).join(', '))}</td>
+      </tr>`).join('');
+
+    const admActionsRows = (adm.sensitiveActions || []).slice(0, 8).map((act, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;"><code>${escapeHtml(act.code)}</code></td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1;">${escapeHtml(act.name || act.code)}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; font-weight:700; color:#7c3aed;">${Number(act.port8444Count || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; color:#0369a1;">${Number(act.port8443Count || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; font-weight:700;">${Number(act.total || 0).toLocaleString()}</td>
+      </tr>`).join('');
+
+    const chIntegRows = (ch.integrators || []).slice(0, 8).map((it, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">🔌 ${escapeHtml(maskPiiUser(it.matchedUser || it.account))}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1;"><strong>${escapeHtml(it.channelName || '')}</strong> <span style="font-size:9px; color:#64748b;">(${escapeHtml(it.segment || '')})</span></td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(it.total || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; color:${Number(it.errors || 0) > 0 ? '#dc2626' : '#15803d'}; font-weight:700;">${Number(it.errors || 0).toLocaleString()} (${Number(it.errorRate || 0)}%)</td>
+      </tr>`).join('');
+
+    const chSegRows = (ch.segments || []).slice(0, 6).map((s, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-weight:700;">${escapeHtml(s.channelName || s.segment || '')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(s.users || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(s.total || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; color:#15803d; font-weight:700;">${Number(s.successRate || 0)}%</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; color:#dc2626; font-weight:700;">${Number(s.errors || 0).toLocaleString()}</td>
+      </tr>`).join('');
+
+    const unp = ch.unprefixed5205003 || { uniqueUsers: 0, totalFailures: 0, sampleUsers: [] };
+    const unpSamples = (unp.sampleUsers || []).slice(0, 6).map(u => `${escapeHtml(maskPiiUser(u.user || ''))} (${u.errors})`).join(', ');
+
+    const burstRows = (anom.userLockoutBursts || []).slice(0, 8).map((b, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#fef2f2'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">${escapeHtml(maskPiiUser(b.user || ''))}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:center;"><span style="background:${b.severity === 'CRITICAL' ? '#fee2e2' : '#fef3c7'}; color:${b.severity === 'CRITICAL' ? '#b91c1c' : '#92400e'}; padding:1px 6px; border-radius:4px; font-weight:800; font-size:9px;">${escapeHtml(b.severity)}</span></td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-size:10px;">${escapeHtml(b.reason || '')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; font-weight:700;">${Number(b.maxLockouts1h || 0)}</td>
+      </tr>`).join('');
+
+    const spikeRows = (anom.ipRejectionSpikes || []).slice(0, 8).map((sp, i) => `
+      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#fffbeb'};">
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">${escapeHtml(sp.sourceIp || '')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace;">${escapeHtml(sp.window5m || '')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; font-weight:700;">${Number(sp.count5m || 0).toLocaleString()}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(sp.peakPerMin || 0).toLocaleString()}/min</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:center; font-family:monospace;"><code>${escapeHtml(sp.topCode || '')}</code></td>
+      </tr>`).join('');
+
+    return `
+      <div id="rpt-sec-telemetry" class="rpt-s-tec" style="margin-top:20px; margin-bottom:24px;">
+        <h3 style="color:#0a3d6d; border-left:4px solid #0284c7; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
+          7B. Telemetría Operativa Avance Enterprise (SLA Latencia p95/p99, Auditoría 8444/8443, Canales &amp; Anomalías SOC)
+        </h3>
+
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; margin-bottom:14px; page-break-inside:avoid;">
+          <div style="font-weight:800; color:#0369a1; font-size:12px; margin-bottom:8px;">⏱️ A. Latencia Transaccional Real &amp; SLA por Hilo de Ejecución (${Number(latSum.txCount || 0).toLocaleString()} transacciones correlacionadas)</div>
+          <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; margin-bottom:10px;">
+            <div style="background:#fff; border:1px solid #e2e8f0; border-radius:4px; padding:6px 8px; text-align:center;"><div style="font-size:9px; color:#64748b; font-weight:700;">PROMEDIO</div><div style="font-family:monospace; font-size:14px; font-weight:900; color:#0f172a;">${Number(latSum.avgMs || 0)} ms</div></div>
+            <div style="background:#fff; border:1px solid #e2e8f0; border-radius:4px; padding:6px 8px; text-align:center;"><div style="font-size:9px; color:#64748b; font-weight:700;">PERCENTIL P50</div><div style="font-family:monospace; font-size:14px; font-weight:900; color:#0284c7;">${Number(latSum.p50Ms || 0)} ms</div></div>
+            <div style="background:#fff; border:1px solid #bae6fd; border-radius:4px; padding:6px 8px; text-align:center;"><div style="font-size:9px; color:#0369a1; font-weight:800;">PERCENTIL P95</div><div style="font-family:monospace; font-size:14px; font-weight:900; color:#0369a1;">${Number(latSum.p95Ms || 0)} ms</div></div>
+            <div style="background:#fff; border:1px solid #fed7aa; border-radius:4px; padding:6px 8px; text-align:center;"><div style="font-size:9px; color:#c2410c; font-weight:800;">PERCENTIL P99</div><div style="font-family:monospace; font-size:14px; font-weight:900; color:#ea580c;">${Number(latSum.p99Ms || 0)} ms</div></div>
+            <div style="background:#fff; border:1px solid #fecaca; border-radius:4px; padding:6px 8px; text-align:center;"><div style="font-size:9px; color:#b91c1c; font-weight:800;">PICO MÁXIMO</div><div style="font-family:monospace; font-size:14px; font-weight:900; color:#dc2626;">${Number(latSum.maxMs || 0)} ms</div></div>
+          </div>
+          ${latNodeRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#0a3d6d; color:#fff;"><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:left;">Nodo</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:right;">Txs</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:right;">Avg</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:right;">P95</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:right;">P99</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:right;">Max</th></tr></thead><tbody>${latNodeRows}</tbody></table>` : ''}
+          ${latOpRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#334155; color:#fff;"><th style="padding:5px 7px; border:1px solid #334155; text-align:left;">Operación Entrust</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Txs</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Avg</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">P95</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">P99</th></tr></thead><tbody>${latOpRows}</tbody></table>` : ''}
+          <div style="font-size:10px; color:#334155;"><strong>Correlación Horaria ThreadPool:</strong> ${hourlyCorrPills}</div>
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; margin-bottom:14px; page-break-inside:avoid;">
+          <div style="font-weight:800; color:#6d28d9; font-size:12px; margin-bottom:8px;">🔐 B. Separación Consola Administrativa (Puerto 8444) vs API Canales (Puerto 8443)</div>
+          <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:10px; font-size:10.5px;">
+            <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:4px; padding:6px 8px;"><strong>Logins Humanos (8444):</strong> <span style="font-family:monospace; font-weight:900;">${Number(adm.humanAdminLogins || 0).toLocaleString()}</span></div>
+            <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:4px; padding:6px 8px;"><strong>Acciones Consola 8444:</strong> <span style="font-family:monospace; font-weight:900;">${Number(adm.consoleAdminActions || 0).toLocaleString()}</span></div>
+            <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:4px; padding:6px 8px;"><strong>Logins Pool API (8443):</strong> <span style="font-family:monospace; font-weight:900;">${Number(adm.automatedApiLogins || 0).toLocaleString()}</span></div>
+            <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:4px; padding:6px 8px;"><strong>Acciones Pool API 8443:</strong> <span style="font-family:monospace; font-weight:900;">${Number(adm.apiChannelActions || 0).toLocaleString()}</span></div>
+          </div>
+          ${admActionsRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#4c1d95; color:#fff;"><th style="padding:5px 7px; border:1px solid #4c1d95; text-align:left;">Código</th><th style="padding:5px 7px; border:1px solid #4c1d95; text-align:left;">Operación</th><th style="padding:5px 7px; border:1px solid #4c1d95; text-align:right;">8444 (Admin)</th><th style="padding:5px 7px; border:1px solid #4c1d95; text-align:right;">8443 (API)</th><th style="padding:5px 7px; border:1px solid #4c1d95; text-align:right;">Total</th></tr></thead><tbody>${admActionsRows}</tbody></table>` : ''}
+          ${admHumanRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px;"><thead><tr style="background:#0a3d6d; color:#fff;"><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:left;">Operador Consola Web 8444</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:center;">Puerto</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:right;">Eventos</th><th style="padding:5px 7px; border:1px solid #0a3d6d; text-align:left;">Códigos Auditados</th></tr></thead><tbody>${admHumanRows}</tbody></table>` : '<div style="font-size:10px; color:#64748b;">No se identificaron operadores humanos sobre puerto 8444 en la muestra.</div>'}
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; margin-bottom:14px; page-break-inside:avoid;">
+          <div style="font-weight:800; color:#0f766e; font-size:12px; margin-bottom:8px;">🌐 C. Correlación de Tráfico por Canal Integrador &amp; Segmentos (Catálogo de Canales)</div>
+          ${chIntegRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#0f766e; color:#fff;"><th style="padding:5px 7px; border:1px solid #0f766e; text-align:left;">Cuenta Integradora</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:left;">Canal / Segmento</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:right;">Transacciones</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:right;">Errores</th></tr></thead><tbody>${chIntegRows}</tbody></table>` : ''}
+          ${chSegRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#334155; color:#fff;"><th style="padding:5px 7px; border:1px solid #334155; text-align:left;">Segmento</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Usuarios</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Eventos</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Éxito</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Errores</th></tr></thead><tbody>${chSegRows}</tbody></table>` : ''}
+          <div style="background:${Number(unp.totalFailures || 0) > 0 ? '#fffbeb' : '#f0fdf4'}; border:1px solid ${Number(unp.totalFailures || 0) > 0 ? '#fcd34d' : '#86efac'}; border-radius:4px; padding:6px 10px; font-size:10px;">
+            <strong>Identificadores Sin Prefijo de Grupo (5205003/5205002/5205138):</strong> <strong>${Number(unp.uniqueUsers || 0).toLocaleString()}</strong> cuentas / <strong>${Number(unp.totalFailures || 0).toLocaleString()}</strong> fallos${unpSamples ? ` — Ejemplos: <code>${unpSamples}</code>` : ''}
+          </div>
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; page-break-inside:avoid;">
+          <div style="font-weight:800; color:#b91c1c; font-size:12px; margin-bottom:8px;">🚨 D. Detector de Anomalías de Seguridad SOC (Ráfagas Bloqueo 1h &amp; Picos por IP 5m) — Nivel: ${escapeHtml(anomSum.highestSeverity || 'NOMINAL')}</div>
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:10px; font-size:10.5px;">
+            <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:4px; padding:6px 8px;"><strong>Cuentas en Ráfaga (≥3 bloq/1h o Multi-IP):</strong> <span style="font-family:monospace; font-weight:900;">${Number(anomSum.totalBurstUsers || 0).toLocaleString()}</span></div>
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:4px; padding:6px 8px;"><strong>Cuentas Multi-IP:</strong> <span style="font-family:monospace; font-weight:900;">${Number(anomSum.multiIpUsers || 0).toLocaleString()}</span></div>
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:4px; padding:6px 8px;"><strong>Picos de Rechazo por IP (5m/1m):</strong> <span style="font-family:monospace; font-weight:900;">${Number(anomSum.totalIpSpikes || 0).toLocaleString()}</span></div>
+          </div>
+          ${burstRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#991b1b; color:#fff;"><th style="padding:5px 7px; border:1px solid #991b1b; text-align:left;">Usuario</th><th style="padding:5px 7px; border:1px solid #991b1b; text-align:center;">Severidad</th><th style="padding:5px 7px; border:1px solid #991b1b; text-align:left;">Patrón Detectado</th><th style="padding:5px 7px; border:1px solid #991b1b; text-align:right;">Max Bloq/1h</th></tr></thead><tbody>${burstRows}</tbody></table>` : ''}
+          ${spikeRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px;"><thead><tr style="background:#b45309; color:#fff;"><th style="padding:5px 7px; border:1px solid #b45309; text-align:left;">IP / Canal</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:left;">Ventana 5m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:right;">Rechazos 5m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:right;">Pico 1m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:center;">Código Top</th></tr></thead><tbody>${spikeRows}</tbody></table>` : (!burstRows ? '<div style="font-size:10px; color:#15803d; font-weight:700;">✅ Sin ráfagas de fuerza bruta (≥3 bloqueos/1h) ni picos anómalos por IP detectados.</div>' : '')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderOperationalTelemetryOverview(fm) {
+    const grid = document.getElementById('operational-telemetry-overview-grid');
+    if (!grid) return;
+
+    const fmObj = fm || window.UserTraceReport?.forensicMatrixData || null;
+    if (!fmObj || (!fmObj.latencyTelemetry && !fmObj.adminAudit && !fmObj.channelTelemetry && !fmObj.securityAnomalies)) {
+      const hasLogs = (state.globalStreamMetrics?.totalLogs || state.logs?.length || 0) > 0;
+      if (!hasLogs) {
+        grid.innerHTML = '';
+        return;
+      }
+      grid.innerHTML = `
+        <div class="card" style="padding:14px; border:1px dashed var(--border); color:var(--text-dim); font-size:0.82rem;">
+          ⚡ ${state.isServerApi
+            ? 'Calculando telemetría operativa v3.18.0 (latencia p95/p99, puertos 8444/8443, canales integradores y ráfagas SOC)...'
+            : 'Modo local RAM activo: cargue logs con el backend SQLite para habilitar métricas de latencia p95/p99, auditoría puerto 8444/8443, canales integradores y detector de ráfagas 5m.'}
+        </div>`;
+      return;
+    }
+
+    const lat = fmObj.latencyTelemetry || {};
+    const latSum = lat.summary || { txCount: 0, avgMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 };
+    const latNodes = Array.isArray(lat.byNode) ? lat.byNode : [];
+    const latHourly = (Array.isArray(lat.hourlyLatency) ? lat.hourlyLatency : [])
+      .filter(h => Number(h.threadPoolWarnings || 0) > 0 || Number(h.p95Ms || 0) > 0)
+      .slice(-6);
+
+    const adm = fmObj.adminAudit || {};
+    const ch = fmObj.channelTelemetry || {};
+    const anom = fmObj.securityAnomalies || {};
+    const anomSum = anom.summary || { totalBurstUsers: 0, multiIpUsers: 0, totalIpSpikes: 0, highestSeverity: 'NOMINAL' };
+    const unp = ch.unprefixed5205003 || { uniqueUsers: 0, totalFailures: 0, sampleUsers: [] };
+
+    const cardStyle = 'background:var(--bg-card); border:1px solid var(--border); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:10px;';
+
+    const nodeLatencyRows = latNodes.slice(0, 5).map(n => `
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.76rem; padding:4px 0; border-bottom:1px dashed var(--border);">
+        <span style="font-weight:700; color:var(--text-main);">🖥️ ${escapeHtml(n.nodeName || 'Principal')} <span style="color:var(--text-dim); font-weight:500;">(${Number(n.txCount || 0).toLocaleString()} txs)</span></span>
+        <span style="font-family:monospace; color:${Number(n.p95Ms || 0) >= 1500 ? '#f87171' : '#38bdf8'}; font-weight:700;">avg ${Number(n.avgMs || 0)}ms · p95 ${Number(n.p95Ms || 0)}ms · p99 ${Number(n.p99Ms || 0)}ms</span>
+      </div>`).join('') || '<div style="font-size:0.76rem; color:var(--text-dim);">Sin pares transaccionales correlacionados por hilo en esta muestra.</div>';
+
+    const poolPills = latHourly.map(h => `
+      <span style="font-family:monospace; font-size:0.7rem; padding:2px 6px; border-radius:4px; background:${Number(h.threadPoolWarnings || 0) > 0 ? 'rgba(249,115,22,0.16)' : 'rgba(56,189,248,0.1)'}; color:${Number(h.threadPoolWarnings || 0) > 0 ? '#fb923c' : '#38bdf8'}; border:1px solid ${Number(h.threadPoolWarnings || 0) > 0 ? 'rgba(249,115,22,0.35)' : 'rgba(56,189,248,0.25)'};">
+        ${escapeHtml(h.hour)}: p95=${Number(h.p95Ms || 0)}ms${Number(h.threadPoolWarnings || 0) > 0 ? ` · Pool:${Number(h.threadPoolWarnings)}` : ''}
+      </span>`).join('');
+
+    const humanActorsList = (adm.humanAdminActors || []).slice(0, 5).map(a => `
+      <div style="display:flex; justify-content:space-between; font-size:0.75rem; padding:3px 0; border-bottom:1px dashed var(--border);">
+        <span style="font-family:monospace; font-weight:700; color:#c084fc;">👤 ${escapeHtml(maskPiiUser(a.actor || ''))} <span style="color:var(--text-dim);">(${escapeHtml(a.port || '8444')})</span></span>
+        <span style="font-family:monospace; color:var(--text-main);">${Number(a.total || 0).toLocaleString()} (${escapeHtml(Object.keys(a.codes || {}).slice(0, 3).join(','))})</span>
+      </div>`).join('') || '<div style="font-size:0.75rem; color:var(--text-dim);">0 operadores humanos detectados en puerto 8444.</div>';
+
+    const integList = (ch.integrators || []).slice(0, 6).map(it => `
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.76rem; padding:4px 0; border-bottom:1px dashed var(--border);">
+        <span><strong style="font-family:monospace; color:#38bdf8;">${escapeHtml(maskPiiUser(it.matchedUser || it.account))}</strong> <span style="color:var(--text-dim);">→ ${escapeHtml(it.channelName || '')}</span></span>
+        <span style="font-family:monospace;"><strong>${Number(it.total || 0).toLocaleString()}</strong> txs · <span style="color:${Number(it.errors || 0) > 0 ? '#f87171' : '#34d399'}; font-weight:700;">${Number(it.errors || 0).toLocaleString()} err (${Number(it.errorRate || 0)}%)</span></span>
+      </div>`).join('') || '<div style="font-size:0.75rem; color:var(--text-dim);">Sin cuentas integradoras activas en la muestra.</div>';
+
+    const segPills = (ch.segments || []).slice(0, 5).map(s => `
+      <button type="button" class="telemetry-channel-jump-btn" data-filter="all" data-channel="${escapeHtml(s.channelKey || 'all')}" style="cursor:pointer; font-size:0.72rem; font-weight:700; padding:4px 8px; border-radius:6px; border:1px solid rgba(20,184,166,0.35); background:rgba(20,184,166,0.12); color:#2dd4bf;">
+        ${escapeHtml(s.segment || s.channelName)}: ${Number(s.users || 0).toLocaleString()} u (${Number(s.errors || 0).toLocaleString()} err)
+      </button>`).join('');
+
+    const anomList = (anom.userLockoutBursts || []).slice(0, 4).map(b => `
+      <div style="font-size:0.75rem; padding:4px 6px; border-radius:6px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.28); display:flex; justify-content:space-between; gap:8px;">
+        <span style="font-family:monospace; font-weight:700; color:#fca5a5;">${escapeHtml(maskPiiUser(b.user || ''))}</span>
+        <span style="color:var(--text-main);">${escapeHtml(b.reason || '')}</span>
+      </div>`).join('');
+
+    const spikeList = (anom.ipRejectionSpikes || []).slice(0, 4).map(sp => `
+      <div style="font-size:0.75rem; padding:4px 6px; border-radius:6px; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.28); display:flex; justify-content:space-between; gap:8px;">
+        <span style="font-family:monospace; font-weight:700; color:#fcd34d;">${escapeHtml(sp.sourceIp || '')} (${escapeHtml(sp.window5m || '')})</span>
+        <span style="font-family:monospace; color:var(--text-main);">${Number(sp.count5m || 0)}/5m · ${Number(sp.peakPerMin || 0)}/min [${escapeHtml(sp.topCode || '')}]</span>
+      </div>`).join('');
+
+    grid.innerHTML = `
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:16px;">
+        <div class="card" style="${cardStyle}" id="telemetry-card-latency">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">⏱️ Latencia Transaccional Real (p95 / p99 &amp; SLA)</span>
+            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:rgba(56,189,248,0.15); color:#38bdf8; font-weight:700;">${Number(latSum.txCount || 0).toLocaleString()} txs</span>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; text-align:center; font-family:monospace;">
+            <div style="background:rgba(15,23,42,0.45); border:1px solid var(--border); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:var(--text-dim);">AVG</div><div style="font-size:0.95rem; font-weight:800; color:var(--text-main);">${Number(latSum.avgMs || 0)} ms</div></div>
+            <div style="background:rgba(15,23,42,0.45); border:1px solid var(--border); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:var(--text-dim);">P50</div><div style="font-size:0.95rem; font-weight:800; color:#38bdf8;">${Number(latSum.p50Ms || 0)} ms</div></div>
+            <div style="background:rgba(15,23,42,0.45); border:1px solid rgba(56,189,248,0.35); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:#38bdf8;">P95</div><div style="font-size:0.95rem; font-weight:800; color:#38bdf8;">${Number(latSum.p95Ms || 0)} ms</div></div>
+            <div style="background:rgba(15,23,42,0.45); border:1px solid rgba(249,115,22,0.35); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:#fb923c;">P99 / MAX</div><div style="font-size:0.85rem; font-weight:800; color:#fb923c;">${Number(latSum.p99Ms || 0)} / ${Number(latSum.maxMs || 0)}</div></div>
+          </div>
+          <div>${nodeLatencyRows}</div>
+          ${poolPills ? `<div style="display:flex; flex-wrap:wrap; gap:4px;">${poolPills}</div>` : ''}
+        </div>
+
+        <div class="card" style="${cardStyle}" id="telemetry-card-admin-ports">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">🔐 Trazabilidad Admin (8444) vs API Canales (8443)</span>
+            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:rgba(168,85,247,0.15); color:#c084fc; font-weight:700;">${Number(adm.totalAdminEvents || 0).toLocaleString()} eventos AUD</span>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; font-size:0.76rem;">
+            <div style="background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.3); border-radius:6px; padding:8px;">
+              <div style="color:#c084fc; font-weight:800;">CONSOLA_ADMIN (Puerto 8444)</div>
+              <div style="font-family:monospace; margin-top:3px;">Logins Humanos: <strong>${Number(adm.humanAdminLogins || 0).toLocaleString()}</strong> · Acciones: <strong>${Number(adm.consoleAdminActions || 0).toLocaleString()}</strong></div>
+            </div>
+            <div style="background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.3); border-radius:6px; padding:8px;">
+              <div style="color:#38bdf8; font-weight:800;">API_CANALES (Puerto 8443)</div>
+              <div style="font-family:monospace; margin-top:3px;">Pool API Logins: <strong>${Number(adm.automatedApiLogins || 0).toLocaleString()}</strong> · Acciones: <strong>${Number(adm.apiChannelActions || 0).toLocaleString()}</strong></div>
+            </div>
+          </div>
+          <div>
+            <div style="font-size:0.72rem; font-weight:700; color:var(--text-dim); margin-bottom:4px;">OPERADORES HUMANOS EN CONSOLA WEB (8444):</div>
+            ${humanActorsList}
+          </div>
+        </div>
+
+        <div class="card" style="${cardStyle}" id="telemetry-card-channels">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">🌐 Dashboard por Canal Integrador &amp; Segmentos</span>
+            <button type="button" class="telemetry-channel-jump-btn" data-filter="no_prefix" data-channel="sin_prefijo" style="cursor:pointer; font-size:0.72rem; font-weight:700; padding:3px 8px; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.16); color:#fbbf24;">⚠️ ${Number(unp.uniqueUsers || 0).toLocaleString()} Sin Prefijo (${Number(unp.totalFailures || 0).toLocaleString()} fallos)</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">${segPills}</div>
+          <div>${integList}</div>
+        </div>
+
+        <div class="card" style="${cardStyle}" id="telemetry-card-anomalies">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">🚨 Detector de Anomalías (Ráfagas 1h &amp; Picos IP 5m)</span>
+            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:${anomSum.highestSeverity === 'CRITICAL' ? 'rgba(239,68,68,0.2)' : 'rgba(16,185,129,0.15)'}; color:${anomSum.highestSeverity === 'CRITICAL' ? '#f87171' : '#34d399'}; font-weight:800;">${escapeHtml(anomSum.highestSeverity || 'NOMINAL')}</span>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; font-size:0.75rem; font-family:monospace; color:var(--text-dim);">
+            <span>Cuentas ráfaga: <strong style="color:#f87171;">${Number(anomSum.totalBurstUsers || 0)}</strong></span>
+            <span>Multi-IP: <strong style="color:#fbbf24;">${Number(anomSum.multiIpUsers || 0)}</strong></span>
+            <span>Picos IP (5m): <strong style="color:#fb923c;">${Number(anomSum.totalIpSpikes || 0)}</strong></span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:5px;">
+            ${anomList}
+            ${spikeList}
+            ${(!anomList && !spikeList) ? '<div style="font-size:0.76rem; color:#34d399;">✅ Sin ráfagas de fuerza bruta ni picos de rechazo anómalos detectados.</div>' : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    grid.querySelectorAll('.telemetry-channel-jump-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const fKey = btn.getAttribute('data-filter') || 'all';
+        const cKey = btn.getAttribute('data-channel') || 'all';
+        if (window.UserTraceReport && typeof window.UserTraceReport.applyChannelShortcut === 'function') {
+          window.UserTraceReport.applyChannelShortcut(fKey, cKey);
+        }
+      });
+    });
+  }
+  window.renderOperationalTelemetryOverviewGlobal = renderOperationalTelemetryOverview;
 
   async function resetSession(clearStorage = true) {
     state.logs = [];
@@ -9453,6 +9942,8 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
     // Ocultar barra de estado y resetear panel de archivos cargados y barra de volumetría
     if (dom.analysisStatusBar) dom.analysisStatusBar.style.display = 'none';
+    const opTelGrid = document.getElementById('operational-telemetry-overview-grid');
+    if (opTelGrid) opTelGrid.innerHTML = '';
     const volBarEl = document.getElementById('global-volumetry-metrics');
     if (volBarEl) volBarEl.innerHTML = '<span>Esperando carga de logs...</span>';
     const listContainer = document.getElementById('loaded-files-list');
@@ -11660,9 +12151,10 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       ].filter(Boolean).join('_').replace(/[^a-zA-Z0-9._-]+/g, '_');
 
       let rows = [];
+      const piiMaskFlag = isPiiMaskEnabled() ? '1' : '0';
       if (state.isServerApi) {
         try {
-          const exportUrl = `/api/export-logs-csv?client=${encodeURIComponent(clientSlug)}&server=${encodeURIComponent(serverVal)}&outcome=${encodeURIComponent(outcome)}&type=${encodeURIComponent(typeVal)}&search=${encodeURIComponent(searchVal)}`;
+          const exportUrl = `/api/export-logs-csv?client=${encodeURIComponent(clientSlug)}&server=${encodeURIComponent(serverVal)}&outcome=${encodeURIComponent(outcome)}&type=${encodeURIComponent(typeVal)}&search=${encodeURIComponent(searchVal)}&maskPii=${piiMaskFlag}`;
           const res = await fetch(exportUrl);
           const ctype = (res.headers.get('content-type') || '').toLowerCase();
           if (res.ok && ctype.includes('csv')) {
@@ -11730,11 +12222,11 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
           csvCell(l.level || ''),
           csvCell(l.type || ''),
           csvCell(codeStr),
-          csvCell(l.user || ''),
+          csvCell(maskPiiUser(l.user || '')),
           csvCell(l.clientIp || ''),
           csvCell(l.service || ''),
           csvCell(l.outcome || ''),
-          csvCell(l.message || l.raw || ''),
+          csvCell(maskPiiText(l.message || l.raw || '')),
           csvCell(diag.meaning || diag.title || ''),
           csvCell(diag.rootCause || ''),
           csvCell(diag.remediation || ''),
@@ -13645,7 +14137,7 @@ ${zohoSealHex}`;
         xml += `
    <Row>
     <Cell ss:StyleID="CellDataCenter"><Data ss:Type="Number">${idx + 1}</Data></Cell>
-    <Cell ss:StyleID="CellData"><Data ss:Type="String">${escapeXml(u.user)}</Data></Cell>
+    <Cell ss:StyleID="CellData"><Data ss:Type="String">${escapeXml(maskPiiUser(u.user))}</Data></Cell>
     <Cell ss:StyleID="${isCrit ? 'CritVal' : 'KpiVal'}"><Data ss:Type="Number">${u.attempts}</Data></Cell>
     <Cell ss:StyleID="CellDataCenter"><Data ss:Type="String">${escapeXml(u.codesList || 'N/A')}</Data></Cell>
     <Cell ss:StyleID="${u.isLocked ? 'CellDataCrit' : 'CellDataCenter'}"><Data ss:Type="String">${acctStatus}</Data></Cell>
