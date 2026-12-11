@@ -57,6 +57,14 @@ const ENTRUST_EXACT_CATALOG = {
     remediation: '1. Validar los intentos restantes y orientar al usuario en el ingreso correcto del desafío (Q&A, OTP o Tarjeta Grid).\n2. Si involucra token OTP/Soft Token, verificar sincronización horaria (NTP) o resincronizar el token en IdentityGuard Admin.'
   },
   '5203016': { title: 'El Usuario No Posee Contraseña Configurada', category: 'Autenticación & Credenciales', severity: 'ERROR', meaning: 'El usuario intentó autenticarse con contraseña pero su perfil no tiene una contraseña asignada.', rootCause: 'Perfil de usuario incompleto o recién creado sin enrolamiento de contraseña.', remediation: 'Establecer una contraseña inicial para el usuario o enrolarlo en el portal de autoservicio.' },
+  '5203017': {
+    title: 'Tipo de Autenticación No Permitido o Cuenta Restringida (Authentication Type Not Allowed)',
+    category: 'Autenticación & Políticas de Acceso',
+    severity: 'ERROR',
+    meaning: 'Entrust IdentityGuard rechazó la operación porque el tipo de autenticación solicitado no está permitido para el usuario o su estado actual (p. ej. cuenta bloqueada tras AUD6002 o factor no habilitado en el grupo).',
+    rootCause: 'El middleware o canal integrador continúa enviando solicitudes de segundo factor (OTP/Grid/Token) sobre una cuenta ya bloqueada o con un método de autenticación no habilitado.',
+    remediation: '1. Confirmar si la cuenta registra un bloqueo previo (AUD6002) inmediato antes del evento 5203017.\n2. Ajustar el canal integrador para detener desafíos MFA secundarios cuando la cuenta retorne estado bloqueado y verificar métodos habilitados en la política del grupo.'
+  },
   '5203019': { title: 'La Contraseña Ha Expirado', category: 'Políticas de Seguridad', severity: 'WARN', meaning: 'La contraseña del usuario superó el tiempo máximo de vigencia permitido por la política.', rootCause: 'Expiración natural de vigencia de contraseña según la directiva bancaria.', remediation: 'Solicitar al usuario la renovación de su contraseña mediante el portal de autoservicio.' },
   '5203020': { title: 'La Contraseña Debe Ser Cambiada en el Primer Inicio', category: 'Políticas de Seguridad', severity: 'INFO', meaning: 'El usuario debe cambiar su contraseña temporal por una definitiva.', rootCause: 'Nueva cuenta o contraseña restablecida por un administrador.', remediation: 'Guiar al usuario a través del flujo de cambio de clave inicial.' },
   '5203112': {
@@ -94,7 +102,14 @@ const ENTRUST_EXACT_CATALOG = {
     remediation: '1. Verificar si la aplicación integradora omitió el prefijo de dominio/grupo en la petición.\n2. Ejecutar sincronización del searchbase correspondiente con Active Directory / LDAP.'
   },
   '5205079': { title: 'Cuenta Bloqueada por Intentos Fallidos Consecutivos', category: 'Políticas de Seguridad', severity: 'CRITICAL', meaning: 'La cuenta del usuario fue suspendida temporalmente tras superar el límite de intentos fallidos.', rootCause: 'Posible ataque de fuerza bruta o usuario ingresando credenciales desactualizadas repetidamente.', remediation: 'Desbloquear la cuenta en la consola de Entrust IdentityGuard y restablecer el contador de intentos fallidos.' },
-  '5205080': { title: 'Cuenta Deshabilitada por Administración', category: 'Gestión de Cuentas', severity: 'ERROR', meaning: 'La cuenta se encuentra en estado inactivo o deshabilitada por decisión administrativa.', rootCause: 'Suspensión manual por parte de un oficial de seguridad o baja en nómina/LDAP.', remediation: 'Verificar el estado del usuario en el Directorio Activo y reactivar en la consola de administración si corresponde.' },
+  '5205080': {
+    title: 'Límite Máximo de Códigos OTP Activos Alcanzado (Maximum Allowed One-Time Passwords)',
+    category: 'Autenticación OTP / Políticas de Seguridad',
+    severity: 'ERROR',
+    meaning: 'El usuario ya posee el número máximo simultáneo de contraseñas de un solo uso (One-Time Passwords / OTP) permitidas por la política (User already has the maximum number of allowed one-time passwords).',
+    rootCause: 'Emisión reiterada de códigos OTP sin consumo o expiración previa, o reintentos duplicados desde el canal/aplicación integradora.',
+    remediation: '1. Esperar la expiración de los OTP pendientes o revocar/depurar OTPs activos del usuario en IdentityGuard Admin (AUD3004).\n2. Revisar el límite de OTPs concurrentes en la política de grupo y controlar reintentos duplicados en el canal.'
+  },
   '5205138': {
     title: 'Identificador o Alias de Usuario No Resuelto en Directorio',
     category: 'Directorio de Identidades',
@@ -122,12 +137,12 @@ const ENTRUST_EXACT_CATALOG = {
     remediation: '1. Resincronizar el token en IdentityGuard Admin y validar la hora NTP.\n2. Confirmar que el serial del soft token coincida con el asignado al usuario.'
   },
   '5206001': {
-    title: 'Autenticador o Tarjeta Grid Pendiente de Activación',
-    category: 'Enrolamiento / Tarjetas Grid & Tokens',
+    title: 'La Contraseña No Cumple las Reglas de Complejidad (Password Does Not Meet Rules)',
+    category: 'Políticas de Contraseñas',
     severity: 'ERROR',
-    meaning: 'El dispositivo, Token o Tarjeta Grid asociada al usuario aún se encuentra pendiente de activación o confirmación inicial de uso.',
-    rootCause: 'Tarjeta Grid / Soft Token asignado en repositorio pero no activado en consola o sin completar el flujo de activación del usuario.',
-    remediation: '1. Verificar el estado del autenticador (Pending Activation / Unconfirmed) en IdentityGuard Admin.\n2. Ejecutar la activación/confirmación o reemitir el proceso de enrolamiento al titular.'
+    meaning: 'La contraseña proporcionada fue rechazada por Entrust IdentityGuard porque no cumple las reglas de complejidad, longitud o historial configuradas para el grupo (The password does not meet the following password rules).',
+    rootCause: 'Contraseña ingresada por el usuario o enviada por el canal integrador incumple uno o más criterios de la directiva de contraseñas vigente.',
+    remediation: '1. Validar las reglas de política de contraseñas del grupo en IdentityGuard Admin (longitud, tipos de caracteres, historial y restricciones).\n2. Alinear las validaciones de frontend en el canal integrador con la política vigente de IdentityGuard.'
   },
 
   // AUDxxx: Auditoría Administrativa & Eventos Nominales (Alineado 100% a Manuales Oficiales IG 11/12/13)
@@ -1156,6 +1171,20 @@ class KnowledgeBase {
         sectionTitle: 'Código [5203016]: User Has No Password Configured'
       },
       {
+        id: 'KB-ENTRUST-5203017',
+        title: 'Entrust IdentityGuard [5203017]: Tipo de Autenticación No Permitido o Cuenta Restringida',
+        category: 'Entrust OnPremise / Autenticación & Políticas de Acceso',
+        severity: 'ERROR',
+        pattern: /(5203017|Authentication type not allowed)/i,
+        meaning: 'Entrust IdentityGuard rechazó la operación porque el tipo de autenticación solicitado no está permitido para el usuario o su estado actual (p. ej. cuenta bloqueada tras AUD6002 o factor no habilitado en el grupo).',
+        rootCause: 'El middleware o canal integrador continúa enviando solicitudes de segundo factor (OTP/Grid/Token) sobre una cuenta ya bloqueada o con un método de autenticación no habilitado.',
+        remediation: '1. Confirmar si la cuenta registra un bloqueo previo (AUD6002) inmediato antes del evento 5203017.\n2. Ajustar el canal integrador para detener desafíos MFA secundarios cuando la cuenta retorne estado bloqueado y verificar métodos habilitados en la política del grupo.',
+        riskLevel: 'Alto (Tipo de Autenticación Rechazado)',
+        manualVersion: 'vEntrust',
+        sectionId: 'sec-5203017',
+        sectionTitle: 'Código [5203017]: Authentication Type Not Allowed'
+      },
+      {
         id: 'KB-ENTRUST-5202340',
         title: 'Entrust IdentityGuard: Fallo de Autorización de Aplicación Cliente',
         category: 'Entrust OnPremise / Integración API',
@@ -1291,18 +1320,18 @@ class KnowledgeBase {
       },
       {
         id: 'KB-ENTRUST-5205080',
-        title: 'Entrust IdentityGuard [5205080]: Cuenta Deshabilitada por Administración',
-        category: 'Gestión de Cuentas',
+        title: 'Entrust IdentityGuard [5205080]: Límite Máximo de Códigos OTP Activos Alcanzado',
+        category: 'Autenticación OTP / Políticas de Seguridad',
         severity: 'ERROR',
-        pattern: /(5205080)/i,
-        attribution: '🔒 Gestión de Cuentas / Deshabilitación Administrativa',
-        meaning: 'La cuenta se encuentra en estado inactivo o deshabilitada por decisión administrativa.',
-        rootCause: 'Suspensión manual por parte de un oficial de seguridad o baja en nómina/LDAP.',
-        remediation: 'Verificar el estado del usuario en el Directorio Activo y reactivar en la consola de administración si corresponde.',
-        riskLevel: 'Alto (Cuenta Deshabilitada)',
+        pattern: /(5205080|maximum number of allowed one-time passwords)/i,
+        attribution: '🔑 Autenticación OTP / Límite de Tokens Temporales',
+        meaning: 'El usuario ya posee el número máximo simultáneo de contraseñas de un solo uso (One-Time Passwords / OTP) permitidas por la política.',
+        rootCause: 'Emisión reiterada de códigos OTP sin consumo o expiración previa, o reintentos duplicados desde el canal/aplicación integradora.',
+        remediation: '1. Esperar la expiración de los OTP pendientes o depurar OTPs activos del usuario en IdentityGuard Admin (AUD3004).\n2. Revisar el límite de OTPs concurrentes en la política de grupo y controlar reintentos duplicados en el canal.',
+        riskLevel: 'Alto (Cuota OTP Agotada)',
         manualVersion: 'vEntrust',
         sectionId: 'sec-5205080',
-        sectionTitle: 'Código [5205080]: Account Disabled by Administration'
+        sectionTitle: 'Código [5205080]: Maximum Allowed One-Time Passwords Reached'
       },
       {
         id: 'KB-ENTRUST-5202500',
@@ -1336,18 +1365,18 @@ class KnowledgeBase {
       },
       {
         id: 'KB-ENTRUST-5206001',
-        title: 'Entrust IdentityGuard [5206001]: Autenticador o Tarjeta Grid Pendiente de Activación',
-        category: 'Entrust OnPremise / Enrolamiento de Tarjetas',
+        title: 'Entrust IdentityGuard [5206001]: La Contraseña No Cumple las Reglas de Complejidad',
+        category: 'Entrust OnPremise / Políticas de Contraseñas',
         severity: 'ERROR',
-        pattern: /(5206001)/i,
-        attribution: '⚙️ Enrolamiento / Tarjeta Grid',
-        meaning: 'El dispositivo o Tarjeta Grid asociada al usuario no ha completado el proceso de activación o confirmación de primer uso.',
-        rootCause: 'Tarjeta Grid asignada pero no activada en la consola o código de confirmación no ingresado.',
-        remediation: '1. Ingrese a la Consola de Administración de Entrust IdentityGuard.\n2. Verifique el estado de la Tarjeta Grid o Soft Token del usuario y ejecute la acción de Confirmar/Activar.',
-        riskLevel: 'Alto (Autenticador Inactivo)',
+        pattern: /(5206001|does not meet the following password rules)/i,
+        attribution: '🛡️ Políticas de Seguridad / Reglas de Contraseña',
+        meaning: 'La contraseña proporcionada fue rechazada por Entrust IdentityGuard porque no cumple las reglas de complejidad, longitud o historial configuradas para el grupo.',
+        rootCause: 'Contraseña ingresada por el usuario o enviada por el canal integrador incumple uno o más criterios de la directiva de contraseñas vigente.',
+        remediation: '1. Validar las reglas de política de contraseñas del grupo en Entrust IdentityGuard Admin.\n2. Alinear las validaciones de frontend en el canal integrador con la política vigente de IdentityGuard.',
+        riskLevel: 'Alto (Rechazo de Política de Contraseña)',
         manualVersion: 'vEntrust',
         sectionId: 'sec-5206001',
-        sectionTitle: 'Código [5206001]: Card or Token Pending Activation'
+        sectionTitle: 'Código [5206001]: Password Does Not Meet Policy Rules'
       },
       {
         id: 'KB-ENTRUST-5207677',
@@ -1615,6 +1644,49 @@ class KnowledgeBase {
     return out;
   }
 
+  _sanitizeCustomDocSnippet(rawText, ownCode) {
+    const code = String(ownCode || '').trim();
+    const codeUp = code.toUpperCase();
+    const escapedCode = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!rawText) return '';
+    const segments = String(rawText)
+      .replace(/\(?\b0x[0-9a-fA-F]+\b\)?/gi, ' ')
+      .split(/\s*\|\s*|\r?\n/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    const otherCodeRe = /\b(5\d{5,7}|AUD\d{2,5}|ORA-\d{4,5})\b/gi;
+    const leadOtherRe = /^[\[\(\s]*(5\d{5,7}|AUD\d{2,5}|ORA-\d{4,5})(?:[\]\)\s:\-–—|]|$)/i;
+    const cleanParts = [];
+    for (let seg of segments) {
+      const mLead = seg.match(leadOtherRe);
+      if (mLead && mLead[1].toUpperCase() !== codeUp) {
+        continue;
+      }
+      if (code) {
+        seg = seg.replace(new RegExp(`^\\s*\\[?${escapedCode}\\]?\\s*[:\\-|–—\\s]*`, 'i'), '').trim();
+      }
+      otherCodeRe.lastIndex = 0;
+      let mOther;
+      while ((mOther = otherCodeRe.exec(seg)) !== null) {
+        if (mOther[1].toUpperCase() !== codeUp) {
+          seg = seg.slice(0, mOther.index).trim();
+          break;
+        }
+      }
+      seg = seg.replace(/^[\s:\-–—|()]+|[\s:\-–—|]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+      if (seg.length >= 4 && seg.toUpperCase() !== codeUp) {
+        cleanParts.push(seg);
+      }
+    }
+    const joined = cleanParts.join(' — ').trim();
+    if (joined.length < 4) return '';
+    if (codeUp === '5203016' && /(?:maximum authentication attempts|user is locked)/i.test(joined) && !/does not have a password/i.test(joined)) {
+      return '';
+    }
+    return joined;
+  }
+
   _synthesizeCustomDocDiagnosis(pdfEntry, activeDocVer = 'General') {
     const code = String(pdfEntry.code || '').trim();
     const pdfVer = pdfEntry.docVersion || activeDocVer || 'General';
@@ -1623,15 +1695,11 @@ class KnowledgeBase {
     const shortLoc = isPdf
       ? `Pág. ${pdfEntry.page || 1}`
       : ((Number(pdfEntry.page || 1) > 1) ? `Secc. ${pdfEntry.page}` : 'Referencia Oficial');
-    const cleanText = (s) => String(s || '')
-      .replace(/\(?\b0x[0-9a-fA-F]+\b\)?/gi, '')
-      .replace(new RegExp(`^\\s*\\[?${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]?\\s*[:\\-|]*\\s*`, 'i'), '')
-      .replace(/\s*\|\s*/g, ' — ')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
 
-    const cleanTitle = cleanText(pdfEntry.title) || `Código Técnico [${code}]`;
-    const cleanDesc = cleanText(pdfEntry.description || pdfEntry.excerpt) || cleanTitle;
+    const sanitizedTitle = this._sanitizeCustomDocSnippet(pdfEntry.title, code);
+    const sanitizedDesc = this._sanitizeCustomDocSnippet(pdfEntry.description || pdfEntry.excerpt, code);
+    const cleanTitle = sanitizedTitle || sanitizedDesc || `Excepción Técnica del Motor Entrust IdentityGuard`;
+    const cleanDesc = sanitizedDesc || sanitizedTitle || `Código de error [${code}] emitido por Entrust IdentityGuard (${pdfVer}). Consulte la traza literal de evidencia adjunta y el manual oficial de errores.`;
 
     let rootCause = `Condición operacional reportada por Entrust IdentityGuard [${code}] conforme a ${cleanTitle}.`;
     let remediation = `1. Correlacionar usuario, IP de origen y operación exacta en la trazabilidad del evento [${code}].\n2. Validar el estado de la credencial/parámetro correspondiente en Entrust IdentityGuard Admin (${pdfVer}).`;
@@ -1761,7 +1829,7 @@ class KnowledgeBase {
       const rawManual = entry.manualFile || (officialAudMeta ? officialAudMeta.manualFile : null);
       const resolvedManual = this.resolveVersionedManualPath(rawManual, activeDocVer);
       const customRef = matchingCustom ? matchingCustom.manualFile : null;
-      const customCleanDesc = matchingCustom ? String(matchingCustom.description || matchingCustom.excerpt || '').replace(/\b0x[0-9a-fA-F]+\b/gi, '').trim() : '';
+      const customCleanDesc = matchingCustom ? this._sanitizeCustomDocSnippet(matchingCustom.description || matchingCustom.excerpt || '', cleanCode) : '';
       const customNote = (matchingCustom && customCleanDesc)
         ? `\nRef. Oficial [${matchingCustom.docVersion || activeDocVer}]: ${customCleanDesc}`
         : '';

@@ -1276,7 +1276,8 @@ body.dark-theme .nav-btn.active {
 
 .report-table th,
 .report-table td {
-  overflow: hidden !important;
+  overflow: visible !important;
+  overflow-wrap: anywhere !important;
   word-break: break-word !important;
   vertical-align: top !important;
 }
@@ -1295,8 +1296,10 @@ body.dark-theme .nav-btn.active {
 #exec-report-document[data-view="exec"] .rpt-s-tec,
 #exec-report-document[data-view="exec"] .rpt-s-usr,
 #exec-report-document[data-view="exec"] .rpt-s-db,
+#exec-report-document[data-view="users"] .rpt-s-exec,
 #exec-report-document[data-view="users"] .rpt-s-tec,
 #exec-report-document[data-view="users"] .rpt-s-db,
+#exec-report-document[data-view="db"] .rpt-s-exec,
 #exec-report-document[data-view="db"] .rpt-s-tec,
 #exec-report-document[data-view="db"] .rpt-s-usr { display: none !important; }
 

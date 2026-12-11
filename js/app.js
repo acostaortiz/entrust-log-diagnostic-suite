@@ -85,7 +85,7 @@ window.computeSha256HexGlobal = computeSha256Hex;
 function buildForensicSealHex(scope, payloadObj) {
   const canonical = JSON.stringify({
     scope: String(scope || 'FORENSIC'),
-    suiteVersion: (typeof window !== 'undefined' && window.appState?.appVersion?.version) ? window.appState.appVersion.version : 'v3.18.0',
+    suiteVersion: (typeof window !== 'undefined' && window.appState?.appVersion?.version) ? window.appState.appVersion.version : 'v3.18.1',
     ...(payloadObj && typeof payloadObj === 'object' ? payloadObj : {})
   });
   return computeSha256Hex(canonical);
@@ -1683,12 +1683,12 @@ document.addEventListener('DOMContentLoaded', () => {
      ========================================================================== */
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
-    version: 'v3.18.0',
-    build: 626,
+    version: 'v3.18.1',
+    build: 627,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
-    gitCommit: 'FORENSICS-TELEMETRY-3180',
+    gitCommit: 'AUDIT-PARITY-3181',
     gitBranch: 'main',
-    buildDate: '2026-12-08 17:45',
+    buildDate: '2026-12-10 14:00',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -1719,9 +1719,9 @@ document.addEventListener('DOMContentLoaded', () => {
       state.serverCapabilities = Array.isArray(liveVerPayload.capabilities) ? liveVerPayload.capabilities : [];
     }
 
-    const expectedVer = 'v3.18.0';
+    const expectedVer = 'v3.18.1';
     const liveCaps = state.serverCapabilities || [];
-    const backendMismatch = Boolean(liveVerPayload && (!liveVerPayload.serverCodeVersion || liveVerPayload.serverCodeVersion !== expectedVer || !liveCaps.includes('forensics-telemetry-3180')));
+    const backendMismatch = Boolean(liveVerPayload && (!liveVerPayload.serverCodeVersion || liveVerPayload.serverCodeVersion !== expectedVer || !liveCaps.includes('audit-parity-3181')));
     state.backendOutdatedInMemory = backendMismatch;
 
     const badge = document.getElementById('app-version-badge');
@@ -2564,23 +2564,23 @@ document.addEventListener('DOMContentLoaded', () => {
       consolidatedEvents: 'Eventos Consolidados',
       criticalIncidents: 'Incidentes Críticos',
       auditAlerts: 'Alertas Auditoría (AUD)',
-      severityDistribution: '📊 Distribución por Severidad de Eventos',
+      severityDistribution: 'Distribución por Severidad de Eventos',
       totalProcessed: 'Total Procesados: {count} en {files} archivos',
-      familyBreakdownTitle: '📈 Desglose Cuantitativo por Familias de Incidentes Entrust',
+      familyBreakdownTitle: 'Desglose Cuantitativo por Familias de Incidentes Entrust',
       familyCountLabel: '4 Familias Auditadas',
-      fam520Title: '🚨 520xxx Core',
+      fam520Title: '[CRÍTICO] 520xxx Core',
       fam520Sub: 'Auth / Tokens / Sync',
-      famAudTitle: '📋 AUD Auditoría',
+      famAudTitle: '[AUD] Auditoría',
       famAudSub: 'Admin & Security Audit',
-      famOraTitle: '🗄️ ORA Database',
-      famOraSub: 'Oracle DB Connection',
-      famIdaasTitle: '🖥️ Sistema & SSH/OS',
+      famOraTitle: '[ORA/JDBC] Base de Datos',
+      famOraSub: 'Conexión Oracle DB',
+      famIdaasTitle: '[SISTEMA] SSH / OS',
       famIdaasSub: 'IG.SYSTEM & Accesos SSH',
-      multiFileCorrelation: '🔗 Correlación Multi-Archivo y Trazabilidad Multi-Capa ({files} Archivos Totales)',
+      multiFileCorrelation: 'Correlación Multi-Archivo y Trazabilidad Multi-Capa ({files} Archivos Totales)',
       filesLabel: 'Archivos:',
       logsLabel: 'Logs:',
       incidentsLabel: 'Incidentes:',
-      sec1Title: '1. Hallazgos y Diagnóstico Técnico Clasificado [520xxx / AUDxxx / SSH-OS / ORA] ({count} patrones únicos)',
+      sec1Title: 'Hallazgos y Diagnóstico Técnico Clasificado [520xxx / AUDxxx / SSH-OS / ORA] ({count} patrones únicos)',
       thFamily: 'Familia / Nivel',
       thService: 'Servicio / API',
       thEventMeaning: 'Evento & Significado',
@@ -2592,25 +2592,25 @@ document.addEventListener('DOMContentLoaded', () => {
       times: 'veces',
       diagnosis: 'Diagnóstico:',
       rootCause: 'Causa Raíz:',
-      sec2Title: '2. Análisis Estadístico de Errores Reincidentes por Familia (520xxx / AUDxxx / SSH-OS / ORA)',
+      sec2Title: 'Análisis Estadístico de Eventos y Errores por Familia (520xxx / AUDxxx / SSH-OS / ORA)',
       thCodeFamily: 'Código / Familia',
       thEventDesc: 'Descripción del Evento',
       thReoccurrences: 'Reincidencias',
       thDiagRootCause: 'Diagnóstico & Causa Raíz',
-      timelineHeatmapTitle: '📈 Distribución Temporal & Detección de Ráfagas de Errores por Fecha Completa (Timeline Heatmap)',
+      timelineHeatmapTitle: 'Distribución Temporal & Detección de Ráfagas de Errores por Fecha Completa (Timeline Heatmap)',
       timelineHeatmapSub: 'Resumen de concentración de ráfagas de peticiones e incidentes distribuidos por fecha calendario e intervalo de hora durante la muestra.',
       thDateHour: 'Fecha Calendario y Rango Horario',
       thTotalEvents: 'Total Eventos',
       thCriticalErrors: 'Errores Críticos',
       thWarnAlerts: 'Alertas (Warn)',
       thInfoOps: 'Operación Info',
-      burstBadge: '🔥 RÁFAGA ({pct}% fallos)',
-      sec3Title: '3. Plan Estratégico de Remediación Técnica en 3 Fases (Roadmap)',
-      phase1Title: '⚡ FASE I: INMEDIATA (0 - 24H)',
+      burstBadge: '[RÁFAGA {pct}% fallos]',
+      sec3Title: 'Plan Estratégico de Remediación Técnica en 3 Fases (Roadmap)',
+      phase1Title: 'FASE I: INMEDIATA (0 - 24H)',
       phase1Body: '• Desbloqueo controlado y auditoría de cuentas con fallos reiterados (<code>AUD6001</code> / <code>AUD6002</code> / <code>520xxxx</code>).<br>• Saneamiento de sesiones e hilos en el motor Tomcat de Entrust IdentityGuard.<br>• Verificación de conectividad con keystores y certificados SSL/TLS.',
-      phase2Title: '🛠️ FASE II: CORTO PLAZO (1 - 7 DÍAS)',
+      phase2Title: 'FASE II: CORTO PLAZO (1 - 7 DÍAS)',
       phase2Body: '• Sintonización de memoria JVM (<code>-Xms2048m -Xmx4096m</code>).<br>• Ampliación del Connection Pool en base de datos Oracle.<br>• Barrido y resincronización de repositorios LDAP/Active Directory.',
-      phase3Title: '🛡️ FASE III: GOBERNANZA (30 DÍAS)',
+      phase3Title: 'FASE III: GOBERNANZA (30 DÍAS)',
       phase3Body: '• Actualización de parches oficiales y mantenimiento preventivo.<br>• Integración de monitoreo Syslog continuo con alertas tempranas.<br>• Auditoría periódica de vencimiento de certificados X.509.',
       sec4Title: 'Detalle de Recomendaciones Basadas en la Evidencia Forense:',
       ethicalTitle: 'DICTAMEN ÉTICO Y DECLARACIÓN DE CONFORMIDAD PERICIAL:',
@@ -2619,8 +2619,8 @@ document.addEventListener('DOMContentLoaded', () => {
       signatureRole: 'Líder Técnico de Ciberseguridad & Infraestructura Entrust',
       suiteLabel: 'Suite de Diagnóstico',
       confidentialUse: 'Confidencial — Para uso exclusivo de <strong>{client}</strong>.',
-      digitalSeal: '🔒 <strong>SELLO DIGITAL DE AUTENTICIDAD & AUDITORÍA SHA-256:</strong>',
-      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.18.0',
+      digitalSeal: '<strong>[SELLO DIGITAL SHA-256 DE AUTENTICIDAD & AUDITORÍA]:</strong>',
+      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.18.1',
       onePageTitle: 'DICTAMEN EJECUTIVO DIRECTIVO — AUDITORÍA FORENSE ENTRUST',
       onePageHealth: 'Salud Operativa Clúster',
       onePageTraces: 'Trazas Procesadas',
@@ -2659,23 +2659,23 @@ document.addEventListener('DOMContentLoaded', () => {
       consolidatedEvents: 'Consolidated Events',
       criticalIncidents: 'Critical Incidents',
       auditAlerts: 'Audit Alerts (AUD)',
-      severityDistribution: '📊 Event Severity Distribution',
+      severityDistribution: 'Event Severity Distribution',
       totalProcessed: 'Total Processed: {count} across {files} files',
-      familyBreakdownTitle: '📈 Quantitative Breakdown by Entrust Incident Families',
+      familyBreakdownTitle: 'Quantitative Breakdown by Entrust Incident Families',
       familyCountLabel: '4 Audited Incident Families',
-      fam520Title: '🚨 520xxx Core',
+      fam520Title: '[CRITICAL] 520xxx Core',
       fam520Sub: 'Auth / Tokens / Sync',
-      famAudTitle: '📋 AUD Audit',
+      famAudTitle: '[AUD] Audit',
       famAudSub: 'Admin & Security Audit',
-      famOraTitle: '🗄️ ORA Database',
+      famOraTitle: '[ORA/JDBC] Database',
       famOraSub: 'Oracle DB Connection',
-      famIdaasTitle: '🖥️ System & SSH/OS',
+      famIdaasTitle: '[SYSTEM] SSH / OS',
       famIdaasSub: 'IG.SYSTEM & SSH Access',
-      multiFileCorrelation: '🔗 Multi-File Correlation & Multi-Layer Traceability ({files} Total Files)',
+      multiFileCorrelation: 'Multi-File Correlation & Multi-Layer Traceability ({files} Total Files)',
       filesLabel: 'Files:',
       logsLabel: 'Logs:',
       incidentsLabel: 'Incidents:',
-      sec1Title: '1. Classified Technical Findings & Diagnostics [520xxx / AUDxxx / SSH-OS / ORA] ({count} unique patterns)',
+      sec1Title: 'Classified Technical Findings & Diagnostics [520xxx / AUDxxx / SSH-OS / ORA] ({count} unique patterns)',
       thFamily: 'Family / Severity',
       thService: 'Service / API',
       thEventMeaning: 'Event & Meaning',
@@ -2687,25 +2687,25 @@ document.addEventListener('DOMContentLoaded', () => {
       times: 'times',
       diagnosis: 'Diagnosis:',
       rootCause: 'Root Cause:',
-      sec2Title: '2. Statistical Analysis of Reoccurring Errors by Family (520xxx / AUDxxx / SSH-OS / ORA)',
+      sec2Title: 'Statistical Analysis of Events & Errors by Family (520xxx / AUDxxx / SSH-OS / ORA)',
       thCodeFamily: 'Code / Family',
       thEventDesc: 'Event Description',
       thReoccurrences: 'Occurrences',
       thDiagRootCause: 'Diagnosis & Root Cause',
-      timelineHeatmapTitle: '📈 Timeline Heatmap & Full-Date Incident Burst Detection',
+      timelineHeatmapTitle: 'Timeline Heatmap & Full-Date Incident Burst Detection',
       timelineHeatmapSub: 'Concentration of request spikes and operational incidents grouped by calendar date and hourly intervals throughout the audit sample.',
       thDateHour: 'Calendar Date & Hourly Range',
       thTotalEvents: 'Total Events',
       thCriticalErrors: 'Critical Errors',
       thWarnAlerts: 'Alerts (Warn)',
       thInfoOps: 'Informational Ops',
-      burstBadge: '🔥 BURST ({pct}% failures)',
-      sec3Title: '3. Strategic 3-Phase Technical Remediation Plan (Roadmap)',
-      phase1Title: '⚡ PHASE I: IMMEDIATE (0 - 24H)',
+      burstBadge: '[BURST {pct}% failures]',
+      sec3Title: 'Strategic 3-Phase Technical Remediation Plan (Roadmap)',
+      phase1Title: 'PHASE I: IMMEDIATE (0 - 24H)',
       phase1Body: '• Controlled unlock and audit of accounts with repeated authentication failures (<code>AUD6001</code> / <code>AUD6002</code> / <code>520xxxx</code>).<br>• Perform orderly service checks and sanitize Tomcat thread pools.<br>• Verify end-to-end connectivity with keystores and SSL certificates.',
-      phase2Title: '🛠️ PHASE II: SHORT-TERM (1 - 7 DAYS)',
+      phase2Title: 'PHASE II: SHORT-TERM (1 - 7 DAYS)',
       phase2Body: '• JVM heap memory fine-tuning (<code>-Xms2048m -Xmx4096m</code>).<br>• Expand Oracle Database Connection Pool limits and timeout thresholds.<br>• Resynchronize and audit LDAP / Active Directory identity stores.',
-      phase3Title: '🛡️ PHASE III: GOVERNANCE (30 DAYS)',
+      phase3Title: 'PHASE III: GOVERNANCE (30 DAYS)',
       phase3Body: '• Deploy official Entrust vendor security patches and preventive maintenance.<br>• Implement continuous Syslog monitoring with early threat alerting.<br>• Conduct periodic X.509 certificate expiration audits.',
       sec4Title: 'Detailed Technical Recommendations Based on Forensic Evidence:',
       ethicalTitle: 'ETHICAL OPINION & STATEMENT OF FORENSIC COMPLIANCE:',
@@ -2714,8 +2714,8 @@ document.addEventListener('DOMContentLoaded', () => {
       signatureRole: 'Lead Cybersecurity & Entrust Infrastructure Specialist',
       suiteLabel: 'Diagnostic Suite',
       confidentialUse: 'Confidential — For the exclusive use of <strong>{client}</strong>.',
-      digitalSeal: '🔒 <strong>SHA-256 DIGITAL AUDIT & AUTHENTICITY SEAL:</strong>',
-      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.18.0',
+      digitalSeal: '<strong>[SHA-256 DIGITAL AUDIT & AUTHENTICITY SEAL]:</strong>',
+      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.18.1',
       onePageTitle: 'EXECUTIVE BOARD BRIEFING — ENTRUST FORENSIC AUDIT',
       onePageHealth: 'Cluster Health Index',
       onePageTraces: 'Processed Logs',
@@ -2843,6 +2843,13 @@ document.addEventListener('DOMContentLoaded', () => {
       rootCause: 'Incomplete user profile or freshly created without password enrollment.',
       remediation: 'Set initial password for user or enroll via self-service portal.'
     },
+    '5203017': {
+      title: 'Authentication Type Not Allowed (Restricted / Post-Lockout)',
+      category: 'Authentication & Access Policies',
+      meaning: 'Entrust IdentityGuard rejected the operation because the requested authentication type is not allowed for the user or current state (e.g., locked account after AUD6002 or disallowed method).',
+      rootCause: 'Integrating middleware/channel continues issuing secondary MFA requests for an already locked account or a group without the requested factor enabled.',
+      remediation: '1. Verify whether AUD6002 lockout precedes 5203017 retries.\n2. Update integrating middleware to halt secondary factor calls when an account is locked and audit group policies.'
+    },
     '5203019': {
       title: 'Password Has Expired',
       category: 'Security Policies',
@@ -2867,11 +2874,18 @@ document.addEventListener('DOMContentLoaded', () => {
       remediation: 'Unlock account in Entrust IdentityGuard console and reset failed attempt counter.'
     },
     '5205080': {
-      title: 'Account Disabled by Administration',
-      category: 'Account Management',
-      meaning: 'Account is inactive or disabled by administrative decision.',
-      rootCause: 'Manual suspension by security officer or termination in HR/LDAP.',
-      remediation: 'Verify user status in Active Directory and reactivate in admin console if appropriate.'
+      title: 'Maximum Allowed One-Time Passwords Reached',
+      category: 'OTP Authentication / Security Policies',
+      meaning: 'User already possesses the maximum number of active one-time passwords (OTP) permitted by policy.',
+      rootCause: 'Repeated OTP generation without consumption/expiration or duplicate channel retries.',
+      remediation: 'Await expiration or purge pending OTPs in IdentityGuard Admin (AUD3004) and limit duplicate channel retries.'
+    },
+    '5206001': {
+      title: 'Password Does Not Meet Policy Rules',
+      category: 'Password Policies',
+      meaning: 'Password submitted was rejected by Entrust IdentityGuard because it violates configured complexity, length, or history rules.',
+      rootCause: 'Password entered by user or forwarded by channel fails active password policy constraints.',
+      remediation: 'Verify group password policy rules in IdentityGuard Admin and align frontend validation.'
     },
     '5205139': {
       title: 'Duplicate or Invalid User Alias',
@@ -3637,7 +3651,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const fmOne = (state.isServerApi && window.UserTraceReport) ? window.UserTraceReport.forensicMatrixData : null;
             const critPairs = (fmOne && Array.isArray(fmOne.codeMatrix) && fmOne.codeMatrix.length > 0)
               ? fmOne.codeMatrix
-                  .filter(cm => cm && cm.code && (Number(cm.failCount || 0) > 0 || /^5(?:2\d{4,5}|[013-9]\d{5})$|^ORA-|^JDBC_SQL|^SQL_EXCEPTION$|^JVM_OOM$|^TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE|THREAD_POOL)$|^AUD(?:110|125|126|127|150|153|154|2309|4005|6002)$|^SSH-FAIL$/i.test(cm.code)))
+                  .filter(cm => cm && cm.code && (Number(cm.failCount || 0) > 0 || /^5(?:2\d{4,5}|[013-9]\d{5})$|^ORA-|^JDBC_SQL|^SQL_EXCEPTION$|^JVM_OOM$|^TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE|THREAD_POOL)$|^AUD(?:110|125|126|127|150|153|154|161|2309|4005|5106|6002)$|^SSH-FAIL$/i.test(cm.code)))
                   .map(cm => [cm.code, Number(cm.failCount || cm.totalInteractions || 0)])
               : Object.entries(consolidated.codeMap520 || {})
                   .concat(Object.entries(consolidated.codeMapOra || {}))
@@ -3779,7 +3793,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const cloned = container.cloneNode(true);
     const docEl = cloned.querySelector('#exec-report-document');
     const viewMode = docEl ? (docEl.getAttribute('data-view') || 'full') : 'full';
-    const hideSelectors = { exec: ['.rpt-s-tec', '.rpt-s-usr', '.rpt-s-db'], users: ['.rpt-s-tec', '.rpt-s-db'], db: ['.rpt-s-tec', '.rpt-s-usr'], full: [] }[viewMode] || [];
+    const hideSelectors = { exec: ['.rpt-s-tec', '.rpt-s-usr', '.rpt-s-db'], users: ['.rpt-s-exec', '.rpt-s-tec', '.rpt-s-db'], db: ['.rpt-s-exec', '.rpt-s-tec', '.rpt-s-usr'], full: [] }[viewMode] || [];
     hideSelectors.forEach(sel => cloned.querySelectorAll(sel).forEach(n => n.remove()));
     const innerContent = docEl ? docEl.outerHTML : `<div id="exec-report-document">${cloned.innerHTML}</div>`;
 
@@ -3926,7 +3940,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else ampmStr = `${hourNum} AM`;
 
         const timeRangeStr = `${padHour}:00 - ${padHour}:59 hrs (${ampmStr})`;
-        const bucketKey = `📅 ${datePart} — ${timeRangeStr}`;
+        const bucketKey = `${datePart} — ${timeRangeStr}`;
         const sortKey = `${datePart} ${padHour}`;
 
         const bTot = Number(b.total || 0);
@@ -3970,7 +3984,7 @@ document.addEventListener('DOMContentLoaded', () => {
           else ampmStr = `${hourNum} AM`;
 
           const timeRangeStr = `${padHour}:00 - ${padHour}:59 hrs (${ampmStr})`;
-          bucketKey = datePart ? `📅 ${datePart} — ${timeRangeStr}` : timeRangeStr;
+          bucketKey = datePart ? `${datePart} — ${timeRangeStr}` : timeRangeStr;
         }
 
         if (!hourBuckets.has(sortKey)) {
@@ -3986,13 +4000,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (hourBuckets.size === 0) return '';
 
+    const dailyTotals = new Map();
+    let grandTotal = 0;
+    hourBuckets.forEach((data, sKey) => {
+      const dk = sKey.slice(0, 10);
+      if (dk && dk !== '0000-00-00' && dk !== '9999-99-99') {
+        dailyTotals.set(dk, (dailyTotals.get(dk) || 0) + Number(data.total || 0));
+      }
+      grandTotal += Number(data.total || 0);
+    });
+    let peakDay = '', peakTotal = 0;
+    dailyTotals.forEach((cnt, dk) => {
+      if (cnt > peakTotal) { peakTotal = cnt; peakDay = dk; }
+    });
+    const peakShare = grandTotal > 0 ? (peakTotal / grandTotal) : 0;
+    let peakCalloutHtml = '';
+    if (dailyTotals.size >= 2 && grandTotal > 0 && peakShare >= 0.80) {
+      const peakPctStr = (peakShare * 100).toFixed(1);
+      const otherDaysCnt = dailyTotals.size - 1;
+      const otherTotal = Math.max(0, grandTotal - peakTotal);
+      peakCalloutHtml = isEn
+        ? `<div style="background:#f0f9ff; border:1px solid #bae6fd; border-left:4px solid #0284c7; padding:8px 12px; border-radius:4px; margin-bottom:10px; font-size:10.5px; color:#0c4a6e;"><strong>[ACTIVE WINDOW NOTE]:</strong> <strong>${peakPctStr}%</strong> of total sample volume (<strong>${peakTotal.toLocaleString()}</strong> of <strong>${grandTotal.toLocaleString()}</strong> events) occurred on peak date <strong>${escapeHtml(peakDay)}</strong> corresponding to the active rotation window of high-volume logs; the remaining ${otherTotal.toLocaleString()} events across ${otherDaysCnt} earlier date(s) represent historical traces retained in non-rotated files (such as <code>catalina.out</code>) and do not indicate missing logs.</div>`
+        : `<div style="background:#f0f9ff; border:1px solid #bae6fd; border-left:4px solid #0284c7; padding:8px 12px; border-radius:4px; margin-bottom:10px; font-size:10.5px; color:#0c4a6e;"><strong>[NOTA DE VENTANA ACTIVA]:</strong> El <strong>${peakPctStr}%</strong> del volumen total auditado (<strong>${peakTotal.toLocaleString()}</strong> de <strong>${grandTotal.toLocaleString()}</strong> eventos) se concentra en la fecha pico activa del <strong>${escapeHtml(peakDay)}</strong> correspondiente a la rotación operativa vigente; los ${otherTotal.toLocaleString()} eventos restantes distribuidos en ${otherDaysCnt} fecha(s) previa(s) provienen de trazas históricas retenidas en archivos no rotados (como <code>catalina.out</code>) y no indican omisión de registros.</div>`;
+    }
+
     let sortedBuckets = Array.from(hourBuckets.entries()).sort((a, b) => a[0].localeCompare(b[0]));
     let heatmapCollapsedNote = '';
     if (sortedBuckets.length > 36) {
       const dailyMap = new Map();
       sortedBuckets.forEach(([sKey, data]) => {
         const dayKey = sKey.slice(0, 10);
-        const dayLabel = dayKey === '9999-99-99' ? (isEn ? 'General Schedule (Daily Summary)' : 'Horario General (Resumen Diario)') : `📅 ${dayKey} (Resumen Diario Consolidado)`;
+        const dayLabel = dayKey === '9999-99-99' ? (isEn ? 'General Schedule (Daily Summary)' : 'Horario General (Resumen Diario)') : `${dayKey} (${isEn ? 'Consolidated Daily Summary' : 'Resumen Diario Consolidado'})`;
         if (!dailyMap.has(dayKey)) {
           dailyMap.set(dayKey, { key: dayLabel, total: 0, critical: 0, warn: 0, info: 0 });
         }
@@ -4031,12 +4069,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     return `
       <div style="margin-bottom:25px;">
-        <h3 style="color:#0a3d6d; font-size:14px; margin-bottom:10px; border-bottom:2px solid #0a3d6d; padding-bottom:4px;">
-          ${i18n.timelineHeatmapTitle}
+        <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
+          9. ${i18n.timelineHeatmapTitle.replace(/^[0-9.]+\s*/, '')}
         </h3>
         <p style="font-size:11px; color:#475569; margin-bottom:10px;">
           ${i18n.timelineHeatmapSub} ${isGlobal ? (isEn ? '(Entire SQLite Indexed Dataset)' : '(Totalidad del Dataset Indexado en SQLite)') : ''}${heatmapCollapsedNote}
         </p>
+        ${peakCalloutHtml}
         <table style="width:100%; border-collapse:collapse; font-size:11px;">
           <thead>
             <tr style="background:#0a3d6d; color:#ffffff;">
@@ -4098,7 +4137,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isCloud = isActualCloudSample();
 
     const platformLabel = isCloud ? 'Entrust IDaaS Cloud' : `IdentityGuard OnPremise (${activeClient?.version || 'OnPremise'})`;
-    const platformDisplay = isCloud ? '🛡️ Entrust IDaaS Cloud (Bulk Provisioning & SAML 2.0)' : `🛡️ ${escapeHtml(activeClient?.platform || 'Entrust IdentityGuard OnPremise')}`;
+    const platformDisplay = isCloud ? 'Entrust IDaaS Cloud (Bulk Provisioning & SAML 2.0)' : `${escapeHtml(activeClient?.platform || 'Entrust IdentityGuard OnPremise')}`;
 
     const totalCount = consolidated.totalLogs;
     const criticalLogsCount = consolidated.totalErrors;
@@ -4162,6 +4201,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const numericEntrustRe = /^5(?:2\d{4,5}|[013-9]\d{5})$/;
     const strictCriticalTomcatRe = /^(?:JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE))$/i;
+    const critAudCodeRe = /^AUD(?:110|125|126|127|150|153|154|161|2309|4005|5106|6002)$/i;
+    const stripReportEmojis = (str) => String(str || '').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u2139\u23F0-\u23FF]\uFE0F?\s*/gu, '').trim();
 
     if (fmData && Array.isArray(fmData.codeMatrix)) {
       fmData.codeMatrix.forEach(cm => {
@@ -4172,16 +4213,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const totCnt = Number(cm.totalInteractions || 0);
         const diagCtx = failCnt > 0 ? `${cStr} ERROR (${failCnt} fail)` : `${cStr} (0 fallos) INFO`;
         const diag = window.knowledgeBaseEngine.diagnoseLog(diagCtx, cStr);
-        const isCrit = failCnt > 0 || cm.kind === 'ERROR_520' || (cm.kind === 'DATABASE_ORA' && !/^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector)$/i.test(cStr));
+        const isCrit = failCnt > 0 || cm.kind === 'ERROR_520' || (cm.kind === 'DATABASE_ORA' && !/^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector)$/i.test(cStr)) || critAudCodeRe.test(cStr);
         allUniqueCodesMap.set(cStr, {
           code: cStr,
           count: totCnt,
-          failCount: failCnt,
+          failCount: failCnt > 0 ? failCnt : (critAudCodeRe.test(cStr) ? totCnt : 0),
           kind: cm.kind || '',
           diag,
           level: isCrit ? 'CRITICAL' : 'INFO',
           service: diag.category || 'Entrust IdentityGuard Service',
-          sampleRaw: isEn ? `[SQLite Forensic Index] ${totCnt.toLocaleString()} events recorded for code ${cStr} (${failCnt.toLocaleString()} fail)` : `[SQLite Forense] ${totCnt.toLocaleString()} eventos registrados para código ${cStr} (${failCnt.toLocaleString()} fallos)`,
+          sampleRaw: failCnt > 0
+            ? (isEn ? `[SQLite Forensic Index] ${totCnt.toLocaleString()} events recorded for code ${cStr} (${failCnt.toLocaleString()} fail)` : `[SQLite Forense] ${totCnt.toLocaleString()} eventos registrados para código ${cStr} (${failCnt.toLocaleString()} fallos)`)
+            : (isEn ? `[SQLite Forensic Index] ${totCnt.toLocaleString()} events recorded for code ${cStr} (nominal INFO)` : `[SQLite Forense] ${totCnt.toLocaleString()} eventos registrados para código ${cStr} (nominal INFO)`),
           sampleFile: (state.loadedFiles && state.loadedFiles[0]?.name) || 'SQLite Consolidado',
           sampleTime: '-',
           sampleLine: 1
@@ -4196,7 +4239,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(cStr)) return;
         if (!allUniqueCodesMap.has(cStr)) {
           const diag = window.knowledgeBaseEngine.diagnoseLog(cStr, cStr);
-          const isCrit = cStr.includes('error') || numericEntrustRe.test(cStr) || /^(?:ORA-|JDBC_SQL_EXCEPTION|SQL_EXCEPTION)/i.test(cStr) || strictCriticalTomcatRe.test(cStr) || /^(?:AUD110|AUD125|AUD126|AUD127|AUD150|AUD153|AUD154|AUD2309|AUD4005|AUD6002|SSH-FAIL)$/i.test(cStr);
+          const isCrit = cStr.includes('error') || numericEntrustRe.test(cStr) || /^(?:ORA-|JDBC_SQL_EXCEPTION|SQL_EXCEPTION)/i.test(cStr) || strictCriticalTomcatRe.test(cStr) || critAudCodeRe.test(cStr) || /^SSH-FAIL$/i.test(cStr);
           allUniqueCodesMap.set(cStr, {
             code: cStr,
             count: Number(item.count || 0),
@@ -4264,54 +4307,62 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const resolveIncidentDisplayMeta = (item) => {
       const { code, diag, count, sampleRaw, service, sampleFile, sampleTime, sampleLine } = item;
-      const bDiag = getBilingualDiagnostic(diag, code, service, isEn);
+      const rawBDiag = getBilingualDiagnostic(diag, code, service, isEn);
+      const bDiag = rawBDiag ? {
+        ...rawBDiag,
+        title: stripReportEmojis(rawBDiag.title || ''),
+        meaning: stripReportEmojis(rawBDiag.meaning || ''),
+        rootCause: stripReportEmojis(rawBDiag.rootCause || ''),
+        remediation: stripReportEmojis(rawBDiag.remediation || ''),
+        service: stripReportEmojis(rawBDiag.service || '')
+      } : rawBDiag;
       const pctStr = formatPctStr(count, totalCount);
 
       const codeUsersEntry = codeToUsersLookup[code] || codeToUsersLookup[String(code).toUpperCase()] || { users: [], uniqueUsersCount: 0 };
       const affectedUsersArr = Array.isArray(codeUsersEntry) ? codeUsersEntry : (codeUsersEntry.users || []);
       const affectedUsersTotalCount = Array.isArray(codeUsersEntry) ? codeUsersEntry.length : Math.max(affectedUsersArr.length, Number(codeUsersEntry.uniqueUsersCount || 0));
       const affectedUsersBadges = affectedUsersArr.length > 0
-        ? affectedUsersArr.slice(0, 8).map(u => `<span style="display:inline-block; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; padding:2px 5px; border-radius:4px; font-family:monospace; font-size:9px; font-weight:700; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:1px;">👤 ${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join(' ') + (affectedUsersTotalCount > 8 ? ` <span style="font-size:9px; color:#64748b; font-weight:bold;">+${(affectedUsersTotalCount - 8).toLocaleString()} más (${affectedUsersTotalCount.toLocaleString()} totales)</span>` : '')
-        : `<span style="font-size:9px; color:#64748b; font-family:monospace;">⚙️ Evento de Sistema / Sin usuario nominal</span>`;
+        ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:3px; max-width:100%; margin:2px 0;">` + affectedUsersArr.slice(0, 8).map(u => `<span class="rpt-user-pill" style="display:inline-block; box-sizing:border-box; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; padding:2px 5px; border-radius:4px; font-family:monospace; font-size:9px; font-weight:700; line-height:1.35; max-width:100%; white-space:normal; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join('') + (affectedUsersTotalCount > 8 ? ` <span style="font-size:9px; color:#64748b; font-weight:bold; align-self:center;">+${(affectedUsersTotalCount - 8).toLocaleString()} más (${affectedUsersTotalCount.toLocaleString()} totales)</span>` : '') + `</div>`
+        : `<span style="font-size:9px; color:#64748b; font-family:monospace;">[SYS] Evento de Sistema / Sin usuario nominal</span>`;
 
-      const evidenceMetaHtml = `<div style="margin-top:4px; padding:4px 6px; background:#f1f5f9; border-left:2px solid #0284c7; border-radius:3px; font-family:monospace; font-size:9px; color:#334155;">📄 <strong>Evidencia:</strong> ${escapeHtml(sampleFile || 'Log')} (Línea #${sampleLine || 1} • ${escapeHtml(sampleTime || '-')})<br><span style="color:#0f172a;">${escapeHtml(maskPiiText(sampleRaw || '').slice(0, 140))}</span></div>`;
+      const evidenceMetaHtml = `<div style="margin-top:4px; padding:4px 6px; background:#f1f5f9; border-left:2px solid #0284c7; border-radius:3px; font-family:monospace; font-size:9px; color:#334155;"><strong>Evidencia:</strong> ${escapeHtml(sampleFile || 'Log')} (Línea #${sampleLine || 1} • ${escapeHtml(sampleTime || '-')})<br><span style="color:#0f172a; overflow-wrap:anywhere; word-break:break-word;">${escapeHtml(maskPiiText(sampleRaw || '').slice(0, 140))}</span></div>`;
 
       let familyBadge = i18n.fam520Title;
       let familyColor = '#dc2626';
       if (/^AUD\d+/i.test(code)) { familyBadge = i18n.famAudTitle; familyColor = '#d97706'; }
       else if (/^ORA-\d+|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(code)) { familyBadge = i18n.famOraTitle; familyColor = '#7c3aed'; }
-      else if (/^(?:TOMCAT_|JVM_)/i.test(code)) { familyBadge = '☕ Tomcat / JVM'; familyColor = '#ea580c'; }
-      else if (/AWS-S3|S3-404/i.test(code)) { familyBadge = '☁️ AWS S3 Cloud'; familyColor = '#e11d48'; }
+      else if (/^(?:TOMCAT_|JVM_)/i.test(code)) { familyBadge = '[TOMCAT/JVM]'; familyColor = '#ea580c'; }
+      else if (/AWS-S3|S3-404/i.test(code)) { familyBadge = '[AWS S3 CLOUD]'; familyColor = '#e11d48'; }
       else if (numericEntrustRe.test(code)) { familyBadge = i18n.fam520Title; familyColor = '#dc2626'; }
-      else if (!isCloud || /SSH|OS|IG\.SYSTEM|SYSTEM_LOG/i.test(code)) { familyBadge = '🖥️ Sistema & SSH/OS'; familyColor = '#0284c7'; }
-      else if (/bulkidentityguard|\.assignedgrid|idaas/i.test(code)) { familyBadge = '☁️ IDaaS Cloud'; familyColor = '#0284c7'; }
+      else if (!isCloud || /SSH|OS|IG\.SYSTEM|SYSTEM_LOG/i.test(code)) { familyBadge = '[SISTEMA / SSH-OS]'; familyColor = '#0284c7'; }
+      else if (/bulkidentityguard|\.assignedgrid|idaas/i.test(code)) { familyBadge = '[IDaaS CLOUD]'; familyColor = '#0284c7'; }
 
       let typeBadge = '';
       if (/AWS-S3|S3-404|ORA-|JDBC_SQL_EXCEPTION|SQL_EXCEPTION|JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE)|5201000|OutOfMemory|SQLException|Connection pool|EOF/i.test(code) || /The specified key does not exist|snapshot too old/i.test(sampleRaw)) {
         typeBadge = isEn
-          ? `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">🔴 SYSTEM & INFRASTRUCTURE ERROR</span>`
-          : `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">🔴 FALLO REAL DE SISTEMA / INFRAESTRUCTURA</span>`;
-      } else if (numericEntrustRe.test(code) || /^AUD(?:110|125|126|127|150|153|154|2309|4005|6002)$|^SSH-FAIL$/i.test(code) || Number(item.failCount || 0) > 0) {
+          ? `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[SYSTEM &amp; INFRA ERROR]</span>`
+          : `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[FALLO DE SISTEMA / INFRA]</span>`;
+      } else if (numericEntrustRe.test(code) || critAudCodeRe.test(code) || /^SSH-FAIL$/i.test(code) || Number(item.failCount || 0) > 0) {
         typeBadge = isEn
-          ? `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">🚨 AUTHENTICATION / SECURITY FAILURE</span>`
-          : `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">🚨 FALLO DE AUTENTICACIÓN / SEGURIDAD</span>`;
+          ? `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[AUTH / SECURITY FAILURE]</span>`
+          : `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[FALLO AUTENTICACIÓN / SEGURIDAD]</span>`;
       } else if (isCloud && /bulkidentityguard|\.assignedgrid/i.test(code)) {
         typeBadge = isEn
-          ? `<span style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">🟡 PREEXISTING DATA COLLISION (SKIPPED ROW)</span>`
-          : `<span style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">🟡 CONFLICTO DE DATOS PREEXISTENTES (REGISTRO OMITIDO)</span>`;
+          ? `<span style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[DATA COLLISION (SKIPPED)]</span>`
+          : `<span style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[COLISIÓN DE DATOS PREEXISTENTES]</span>`;
       } else if (/^AUD/i.test(code)) {
         typeBadge = isEn
-          ? `<span style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">📋 ADMINISTRATIVE AUDIT</span>`
-          : `<span style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">📋 AUDITORÍA ADMINISTRATIVA</span>`;
+          ? `<span style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[ADMINISTRATIVE AUDIT]</span>`
+          : `<span style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; font-size:9px; font-weight:800; padding:2px 6px; border-radius:3px; display:inline-block; margin-top:3px;">[AUDITORÍA ADMINISTRATIVA]</span>`;
       }
 
       let docLink = '';
       if (isCloud && /bulkidentityguard|\.assignedgrid|AWS-S3|S3-404/i.test(code)) {
-        docLink = `<div style="margin-top:4px;"><a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">🔗 ${isEn ? 'Official Docs: Entrust IDaaS Bulk Operations' : 'Documentación Oficial Entrust IDaaS: Bulk Operations'}</a></div>`;
+        docLink = `<div style="margin-top:4px;"><a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[Docs] Entrust IDaaS Bulk Operations' : '[Doc] Entrust IDaaS: Bulk Operations'}</a></div>`;
       } else if (/520|^AUD|SSH|IG\.SYSTEM/i.test(code)) {
-        docLink = `<div style="margin-top:4px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">🔗 ${isEn ? 'Entrust TrustedCare Portal & Official IdentityGuard Manual' : 'Portal Oficial Entrust TrustedCare & Manual IdentityGuard OnPremise'}</a></div>`;
+        docLink = `<div style="margin-top:4px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[TrustedCare] Official IdentityGuard Portal' : '[TrustedCare] Portal Oficial & Manual IdentityGuard'}</a></div>`;
       } else if (/ORA/i.test(code)) {
-        docLink = `<div style="margin-top:4px;"><a href="https://docs.oracle.com/error-help/db/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">🔗 ${isEn ? 'Oracle DB Error Guide & Retention Help' : 'Guía Oficial Oracle DB: Soporte de Errores'}</a></div>`;
+        docLink = `<div style="margin-top:4px;"><a href="https://docs.oracle.com/error-help/db/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[Docs] Oracle DB Error Guide' : '[Doc] Guía Oficial Oracle DB'}</a></div>`;
       }
 
       return { code, count, sampleRaw, sampleFile, sampleTime, sampleLine, bDiag, pctStr, affectedUsersBadges, affectedUsersTotalCount, evidenceMetaHtml, familyBadge, familyColor, typeBadge, docLink };
@@ -4336,7 +4387,7 @@ document.addEventListener('DOMContentLoaded', () => {
               [${escapeHtml(sampleFile || 'Log')} : Línea #${sampleLine || 1}] ${escapeHtml(maskPiiText(sampleRaw))}
             </div>
             <div style="font-size:11px; color:#1e293b; margin-bottom:6px;">
-              <strong style="color:#0a3d6d;">👥 Usuarios Afectados (${affectedUsersTotalCount.toLocaleString()}):</strong> ${affectedUsersBadges}
+              <strong style="color:#0a3d6d;">Usuarios Afectados (${affectedUsersTotalCount.toLocaleString()}):</strong> ${affectedUsersBadges}
             </div>
             <div style="font-size:12px; color:#1e293b; margin-bottom:6px;">
               <strong style="color:#0a3d6d;">${i18n.diagnosis}</strong> ${escapeHtml(bDiag.meaning || code)}
@@ -4353,11 +4404,11 @@ document.addEventListener('DOMContentLoaded', () => {
         incidentsHtml += `
           <tr style="background:${idxNum % 2 === 0 ? '#ffffff' : '#f8fafc'}; page-break-inside:avoid; break-inside:avoid;">
             <td style="padding:8px 6px; border:1px solid #cbd5e1; text-align:center;">
-              <span style="white-space:nowrap; background:${familyColor}15; color:${familyColor}; padding:2px 6px; border-radius:3px; font-weight:bold; font-size:10px;">${familyBadge}</span><br>
+              <span style="white-space:normal; display:inline-block; max-width:100%; background:${familyColor}15; color:${familyColor}; padding:2px 6px; border-radius:3px; font-weight:bold; font-size:10px;">${familyBadge}</span><br>
               <span style="font-size:9.5px; color:${familyColor}; font-weight:bold;">${count.toLocaleString()} ${i18n.times}</span>
               ${typeBadge ? `<div style="margin-top:3px;">${typeBadge}</div>` : ''}
             </td>
-            <td style="padding:8px 6px; border:1px solid #cbd5e1; font-family:monospace; font-size:10px; color:#0f172a; word-break:break-all;">
+            <td style="padding:8px 6px; border:1px solid #cbd5e1; font-family:monospace; font-size:10px; color:#0f172a; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">
               ${escapeHtml(bDiag.service)}
               <div style="margin-top:4px;">${affectedUsersBadges}</div>
             </td>
@@ -4379,14 +4430,19 @@ document.addEventListener('DOMContentLoaded', () => {
       const idxNum = idx + 1;
       const { code, count, bDiag, pctStr, affectedUsersBadges, familyBadge, familyColor, typeBadge, docLink } = resolveIncidentDisplayMeta(item);
       const failItemCnt = Number(item.failCount || 0);
-      const occSubHtml = `<div style="font-size:9px; color:${failItemCnt > 0 ? '#dc2626' : '#15803d'}; font-weight:700; margin-top:2px;">${failItemCnt.toLocaleString()} fallos</div>`;
+      const isWarnCode = /^(?:TOMCAT_THREAD_POOL|TOMCAT_WARN|AUD151|AUD155|AUD160|AUD5105|AUD6001)$/i.test(code) || (item.level === 'WARN');
+      const occSubTxt = failItemCnt > 0
+        ? `${failItemCnt.toLocaleString()} ${isEn ? 'failures' : 'fallos'}`
+        : (isWarnCode ? (isEn ? 'alerts (WARN)' : 'alertas (WARN)') : (isEn ? 'nominal events (INFO)' : 'registros nominales (INFO)'));
+      const occSubClr = failItemCnt > 0 ? '#dc2626' : (isWarnCode ? '#b45309' : '#15803d');
+      const occSubHtml = `<div style="font-size:9px; color:${occSubClr}; font-weight:700; margin-top:2px;">${occSubTxt}</div>`;
       topCodesHtml += `
         <tr style="page-break-inside:avoid; break-inside:avoid; background:${idxNum % 2 === 0 ? '#ffffff' : '#f8fafc'};">
           <td style="padding:8px 6px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:${familyColor}; text-align:center;">
             [${escapeHtml(code)}]<br><span style="font-size:9px; color:#64748b;">${familyBadge}</span>
             ${typeBadge ? `<div style="margin-top:2px;">${typeBadge}</div>` : ''}
           </td>
-          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; font-weight:600; color:#0f172a;">
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; font-weight:600; color:#0f172a; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">
             ${escapeHtml(bDiag.title || code)}
             <div style="margin-top:4px;">${affectedUsersBadges}</div>
           </td>
@@ -4404,9 +4460,9 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `+ ${extraCodes1} additional low-severity/nominal codes available in CSV export / Analyzer`
         : `+ ${extraCodes1} códigos adicionales de menor severidad disponibles en CSV / Analizador`;
       if (onlyCatalogErrors) {
-        incidentsHtml += `<div style="padding:10px 14px; background:#f1f5f9; border:1px dashed #94a3b8; border-radius:6px; font-size:11px; color:#475569; text-align:center; margin-top:8px;">📋 ${extraMsg1}</div>`;
+        incidentsHtml += `<div style="padding:10px 14px; background:#f1f5f9; border:1px dashed #94a3b8; border-radius:6px; font-size:11px; color:#475569; text-align:center; margin-top:8px;">${extraMsg1}</div>`;
       } else {
-        incidentsHtml += `<tr><td colspan="5" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">📋 ${extraMsg1}</td></tr>`;
+        incidentsHtml += `<tr><td colspan="5" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">${extraMsg1}</td></tr>`;
       }
     }
     if (sortedIncidents.length > displayTopCodes.length) {
@@ -4414,7 +4470,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const extraMsg4 = isEn
         ? `+ ${extraCodes4} additional low-frequency codes available in CSV export / Analyzer`
         : `+ ${extraCodes4} códigos adicionales de menor frecuencia disponibles en CSV / Analizador`;
-      topCodesHtml += `<tr><td colspan="4" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">📋 ${extraMsg4}</td></tr>`;
+      topCodesHtml += `<tr><td colspan="4" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">${extraMsg4}</td></tr>`;
     }
 
     // Construir Sección III: Censo Nominal de Usuarios y Secuencia de Solicitudes (Solicitud 1 -> Solicitud N)
@@ -4439,28 +4495,28 @@ document.addEventListener('DOMContentLoaded', () => {
     sortedForensicUsers.slice(0, 40).forEach((u, uIdx) => {
       const isAutoRecovered = /Auto-Recuperaci/i.test(u.patternCategory || '');
       const uStatusBadge = u.isLocked
-        ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#ffe4e6; color:#e11d48; border:1px solid #fda4af; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">🔒 BLOQUEADO</span>`
+        ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#ffe4e6; color:#e11d48; border:1px solid #fda4af; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[BLOQUEADO]</span>`
         : (u.hadHistoricalLock
-          ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">🔄 RECUPERADO<br><span style="font-size:8px; font-weight:700;">(Bloqueo Previo)</span></span>`
+          ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[RECUPERADO]<br><span style="font-size:8px; font-weight:700;">(Bloqueo Previo)</span></span>`
           : (u.errors > 0 && isAutoRecovered
-            ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">⚠️ ${u.errors} FALLAS<br><span style="font-size:8px; font-weight:700;">(Recuperado)</span></span>`
+            ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[ALERTA: ${u.errors} FALLAS]<br><span style="font-size:8px; font-weight:700;">(Recuperado)</span></span>`
             : (u.errors > 0
-              ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">⚠️ ${u.errors} FALLAS</span>`
-              : `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">✅ 100% EXITOSO</span>`)));
+              ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[ALERTA: ${u.errors} FALLAS]</span>`
+              : `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[OK: 100% EXITOSO]</span>`)));
       const uCodesBadges = Object.entries(u.codes || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([c, n]) => `<code style="display:inline-block; margin:1px 2px 1px 0; line-height:1.3; background:#f1f5f9; border:1px solid #cbd5e1; padding:1px 4px; border-radius:3px; font-size:9px;">${escapeHtml(c)}(${n})</code>`).join(' ');
       const rawSeqStr = u.compressedPattern || (u.sequence || []).slice(0, 6).map(s => `Solicitud #${s.step}: [${s.code}] (${s.outcome})`).join(' -> ') || 'Operación Única';
-      const uSeqStr = maskPiiText(String(rawSeqStr).replace(/\s*➔\s*/g, ' -> '));
-      const uPatCatStr = String(u.patternCategory || 'Operación Nominal').replace(/\s*➔\s*/g, ' -> ');
+      const uSeqStr = stripReportEmojis(maskPiiText(String(rawSeqStr).replace(/\s*➔\s*/g, ' -> ')));
+      const uPatCatStr = stripReportEmojis(String(u.patternCategory || 'Operación Nominal').replace(/\s*➔\s*/g, ' -> '));
       const uDisplayUser = maskPiiUser(u.username);
       userCensusReportRowsHtml += `
         <tr style="background:${uIdx % 2 === 0 ? '#ffffff' : '#f8fafc'}; page-break-inside:avoid; break-inside:avoid;">
-          <td style="padding:7px 6px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:#0a3d6d; font-size:10px;">
-            👤 ${escapeHtml(uDisplayUser)}<br>
+          <td style="padding:7px 6px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:#0a3d6d; font-size:10px; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">
+            ${escapeHtml(uDisplayUser)}<br>
             <span style="font-size:8.5px; color:#64748b;">IP: ${escapeHtml(Array.from(u.ips || []).join(', ') || 'local')}</span>
           </td>
           <td style="padding:7px 6px; border:1px solid #cbd5e1; text-align:center; font-family:monospace; font-size:10px;">
             <strong>${u.totalEvents}</strong> txs<br>
-            <span style="color:#15803d; font-weight:bold;">✔${u.successes}</span> / <span style="color:#dc2626; font-weight:bold;">✖${u.errors}</span>
+            <span style="color:#15803d; font-weight:bold;">OK:${u.successes}</span> / <span style="color:#dc2626; font-weight:bold;">ERR:${u.errors}</span>
           </td>
           <td style="padding:7px 6px; border:1px solid #cbd5e1; text-align:center;">${uStatusBadge}</td>
           <td style="padding:7px 6px; border:1px solid #cbd5e1; font-size:9.5px;">
@@ -4469,7 +4525,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </td>
           <td style="padding:7px 6px; border:1px solid #cbd5e1; font-size:9.5px; color:#334155;">
             ${uCodesBadges}<br>
-            <span style="color:#64748b; font-size:9px;"><strong>Causa:</strong> ${escapeHtml(u.rootCause || 'Flujo estándar')}</span>
+            <span style="color:#64748b; font-size:9px;"><strong>Causa:</strong> ${escapeHtml(stripReportEmojis(u.rootCause || 'Flujo estándar'))}</span>
           </td>
         </tr>`;
     });
@@ -4480,33 +4536,33 @@ document.addEventListener('DOMContentLoaded', () => {
       const extraUsrMsg = isEn
         ? `+ ${extraUsers.toLocaleString()} additional users available in CSV export / User Census tab`
         : `+ ${extraUsers.toLocaleString()} usuarios adicionales disponibles en exportación CSV / pestaña Censo`;
-      userCensusReportRowsHtml += `<tr><td colspan="5" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">👥 ${extraUsrMsg}</td></tr>`;
+      userCensusReportRowsHtml += `<tr><td colspan="5" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">${extraUsrMsg}</td></tr>`;
     }
 
     const userCensusSectionHtml = `
       <div style="margin-top:20px; margin-bottom:25px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
-          5. Censo Forense de Usuarios &amp; Secuencia de Solicitudes (Solicitud 1 ➔ Solicitud N) — [${totalValidUsersCount.toLocaleString()} Usuarios Reales Validados | 0 Falsos Positivos]
+          7. Censo Forense de Usuarios &amp; Secuencia de Solicitudes (Solicitud 1 -&gt; Solicitud N) — [${totalValidUsersCount.toLocaleString()} Usuarios Reales Validados | 0 Falsos Positivos]
         </h3>
         <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:12px;">
           <div style="background:#f0f9ff; border:1px solid #bae6fd; padding:8px 12px; border-radius:6px; font-size:11px;">
-            <strong style="color:#0369a1;">👥 Total Usuarios Nominales Reales:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#0a3d6d;">${totalValidUsersCount.toLocaleString()}</span> (Depuración estricta anti-alucinación)
+            <strong style="color:#0369a1;">Total Usuarios Nominales Reales:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#0a3d6d;">${totalValidUsersCount.toLocaleString()}</span> (Depuración estricta anti-alucinación)
           </div>
           <div style="background:#fef2f2; border:1px solid #fecaca; padding:8px 12px; border-radius:6px; font-size:11px;">
-            <strong style="color:#b91c1c;">🚨 Usuarios con Errores / Bloqueos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#dc2626;">${usersWithErrorsCount.toLocaleString()}</span> <span style="font-size:9.5px; color:#64748b; font-weight:700;">(${lockedUsersCount.toLocaleString()} 🔒 activos · ${recoveredLockCount.toLocaleString()} 🔄 recuperados)</span>
+            <strong style="color:#b91c1c;">Usuarios con Errores / Bloqueos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#dc2626;">${usersWithErrorsCount.toLocaleString()}</span> <span style="font-size:9.5px; color:#64748b; font-weight:700;">(${lockedUsersCount.toLocaleString()} activos / ${recoveredLockCount.toLocaleString()} recuperados)</span>
           </div>
           <div style="background:#f0fdf4; border:1px solid #bbf7d0; padding:8px 12px; border-radius:6px; font-size:11px;">
-            <strong style="color:#15803d;">✅ Usuarios 100% Exitosos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#16a34a;">${usersCleanCount.toLocaleString()}</span>
+            <strong style="color:#15803d;">Usuarios 100% Exitosos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#16a34a;">${usersCleanCount.toLocaleString()}</span>
           </div>
         </div>
         <table class="report-table" style="width:100%; border-collapse:collapse; font-size:10.5px; table-layout:fixed; word-wrap:break-word;">
           <thead>
             <tr style="background:#0a3d6d; color:#ffffff; text-align:left;">
-              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:18%; color:#fff;">Usuario / IP Origen</th>
-              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:12%; text-align:center; color:#fff;">Interacciones</th>
+              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:22%; color:#fff;">Usuario / IP Origen</th>
+              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:11%; text-align:center; color:#fff;">Interacciones</th>
               <th style="padding:7px 6px; border:1px solid #0a3d6d; width:13%; text-align:center; color:#fff;">Estado</th>
-              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:33%; color:#fff;">Patrón y Secuencia (Solicitud 1 ➔ Solicitud N)</th>
-              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:24%; color:#fff;">Códigos &amp; Causa Raíz</th>
+              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:31%; color:#fff;">Patrón y Secuencia (Solicitud 1 -&gt; Solicitud N)</th>
+              <th style="padding:7px 6px; border:1px solid #0a3d6d; width:23%; color:#fff;">Códigos &amp; Causa Raíz</th>
             </tr>
           </thead>
           <tbody>
@@ -4525,9 +4581,9 @@ document.addEventListener('DOMContentLoaded', () => {
           <td style="padding:6px 8px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:${isOk ? '#0f172a' : '#dc2626'}; font-size:10px;">${escapeHtml(ind.code)}</td>
           <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center; font-family:monospace; font-weight:bold; color:${isOk ? '#15803d' : '#dc2626'}; font-size:10px;">${ind.count.toLocaleString()}</td>
           <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center;">
-            <span style="background:${isOk ? '#dcfce7' : '#fee2e2'}; color:${isOk ? '#15803d' : '#b91c1c'}; padding:1px 6px; border-radius:4px; font-weight:800; font-size:9px;">${isOk ? '✅ OK (0)' : `🚨 ${escapeHtml(ind.severity)}`}</span>
+            <span style="background:${isOk ? '#dcfce7' : '#fee2e2'}; color:${isOk ? '#15803d' : '#b91c1c'}; padding:1px 6px; border-radius:4px; font-weight:800; font-size:9px;">${isOk ? '[OK] 0' : `[CRÍTICO] ${escapeHtml(ind.severity)}`}</span>
           </td>
-          <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:10px; color:#334155;">${escapeHtml(ind.diagnosis)}</td>
+          <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:10px; color:#334155;">${escapeHtml(stripReportEmojis(ind.diagnosis))}</td>
         </tr>`;
     }).join('');
 
@@ -4546,8 +4602,6 @@ document.addEventListener('DOMContentLoaded', () => {
       const tWarn = localTomcatInds.filter(x => x.failCount === 0).reduce((a, x) => a + x.count, 0);
       tomcatHealthObj = { status: tErr > 0 ? 'DEGRADED' : (tWarn > 0 ? 'WARN' : 'HEALTHY'), totalTomcatErrors: tErr, totalTomcatWarnings: tWarn, indicators: localTomcatInds };
     }
-    const tomcatErrSummary = Number(tomcatHealthObj.totalTomcatErrors || 0);
-    const tomcatWarnSummary = Number(tomcatHealthObj.totalTomcatWarnings || 0);
     const tomcatDiagByPrefix = {
       JVM_OOM: 'Agotamiento de memoria JVM (Heap Space, Metaspace, GC overhead o límite de hilos nativos en Tomcat).',
       TOMCAT_SSL_TLS: 'Error de negociación TLS/SSL, keystore o certificados PKIX en conectores HTTPS/LDAPS de Tomcat.',
@@ -4561,27 +4615,34 @@ document.addEventListener('DOMContentLoaded', () => {
       TOMCAT_CLIENT_ABORT: 'Desconexión abrupta del cliente HTTP remoto (ClientAbortException / Broken pipe).',
       TOMCAT_LIFECYCLE: 'Evento informativo del ciclo de vida y arranque del servidor Apache Tomcat.'
     };
+    let computedTomcatFailSum = 0;
     const tomcatIndicatorsRows = (tomcatHealthObj.indicators || []).map((ind, tIdx) => {
       const codeStr = String(ind.code || '');
       const codePrefix = codeStr.split(/[\s(]/)[0].trim().toUpperCase();
       const sevUpper = String(ind.severity || '').toUpperCase();
       const totalInd = Number(ind.count || 0);
       const isCritSev = ['CRITICAL', 'CRÍTICO', 'ALTO'].includes(sevUpper);
-      const fails = Number(
+      const mapEntry = allUniqueCodesMap.get(codePrefix);
+      const rawFails = Number(
         (ind.failCount !== undefined && ind.failCount !== null)
           ? ind.failCount
           : (isCritSev ? totalInd : 0)
       );
+      const fails = Math.max(rawFails, Number(mapEntry?.failCount || 0));
+      computedTomcatFailSum += fails;
       const isInfoOnly = sevUpper === 'INFO' && fails === 0;
-      const diagText = ind.diagnosis
+      const diagText = stripReportEmojis(
+        ind.diagnosis
         || (window.knowledgeBaseEngine ? window.knowledgeBaseEngine.diagnoseLog(codePrefix, codePrefix)?.meaning : '')
         || tomcatDiagByPrefix[codePrefix]
-        || 'Evento registrado en catalina.out.';
+        || 'Evento registrado en catalina.out.'
+      );
       const badgeBg = fails > 0 ? '#fee2e2' : (isInfoOnly ? '#e0f2fe' : (totalInd > 0 ? '#fef3c7' : '#dcfce7'));
       const badgeClr = fails > 0 ? '#b91c1c' : (isInfoOnly ? '#0369a1' : (totalInd > 0 ? '#92400e' : '#15803d'));
+      const critLabel = (isCritSev && ind.severity) ? ind.severity : 'CRÍTICO';
       const badgeTxt = fails > 0
-        ? `🚨 ${escapeHtml(ind.severity || 'CRÍTICO')} (${fails.toLocaleString()} err)`
-        : (isInfoOnly ? 'ℹ️ INFO' : (totalInd > 0 ? '⚠️ WARN / ADVERTENCIA' : '✅ OK (0)'));
+        ? `[${escapeHtml(critLabel)}] (${fails.toLocaleString()} err)`
+        : (isInfoOnly ? '[INFO]' : (totalInd > 0 ? '[WARN / ADVERTENCIA]' : '[OK] 0'));
       return `
         <tr style="background:${tIdx % 2 === 0 ? '#ffffff' : '#fff7ed'};">
           <td style="padding:6px 8px; border:1px solid #fed7aa; font-family:monospace; font-weight:bold; color:${fails > 0 ? '#9a3412' : '#0f172a'}; font-size:10px;">${escapeHtml(ind.code)}</td>
@@ -4592,21 +4653,23 @@ document.addEventListener('DOMContentLoaded', () => {
           <td style="padding:6px 8px; border:1px solid #fed7aa; font-size:10px; color:#334155;">${escapeHtml(diagText)}</td>
         </tr>`;
     }).join('');
+    const tomcatErrSummary = Math.max(Number(tomcatHealthObj.totalTomcatErrors || 0), computedTomcatFailSum);
+    const tomcatWarnSummary = Number(tomcatHealthObj.totalTomcatWarnings || 0);
 
     const dbAndPostMortemSectionHtml = `
       <div style="margin-top:20px; margin-bottom:25px; page-break-inside:avoid; break-inside:avoid;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
-          6. Diagnóstico Verificable de Salud de Base de Datos, Contenedor Tomcat/JVM &amp; Dictamen Post-Mortem (Entrust TrustedCare)
+          8. Diagnóstico Verificable de Salud de Base de Datos, Contenedor Tomcat/JVM &amp; Dictamen Post-Mortem (Entrust TrustedCare)
         </h3>
         <div style="background:${dbHealthObj.totalDbIncidents === 0 ? '#f0fdf4' : '#fef2f2'}; border:1px solid ${dbHealthObj.totalDbIncidents === 0 ? '#86efac' : '#fca5a5'}; border-left:5px solid ${dbHealthObj.totalDbIncidents === 0 ? '#16a34a' : '#dc2626'}; padding:10px 14px; border-radius:6px; margin-bottom:12px; font-size:11px;">
           <strong style="color:${dbHealthObj.totalDbIncidents === 0 ? '#166534' : '#991b1b'};">
             ${dbHealthObj.totalDbIncidents === 0
-              ? '✅ DICTAMEN DE PERSISTENCIA Y BASE DE DATOS: SALUDABLE (0 Errores ORA / 0 Excepciones JDBC en los archivos auditados — Sin alucinaciones de fallos de BD)'
-              : `🚨 ALERTA DE PERSISTENCIA Y BASE DE DATOS: Se detectaron ${dbHealthObj.totalDbIncidents.toLocaleString()} incidentes reales de Base de Datos / JDBC en la muestra`}
+              ? '[OK] DICTAMEN DE PERSISTENCIA Y BASE DE DATOS: SALUDABLE (0 Errores ORA / 0 Excepciones JDBC en los archivos auditados — Sin alucinaciones de fallos de BD)'
+              : `[CRÍTICO] ALERTA DE PERSISTENCIA Y BASE DE DATOS: Se detectaron ${dbHealthObj.totalDbIncidents.toLocaleString()} incidentes reales de Base de Datos / JDBC en la muestra`}
           </strong>
           <div style="color:#334155; margin-top:4px;">
-            ${escapeHtml(forensicFallback.postMortem?.executiveVerdict || '')}
-            <span style="margin-left:8px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; font-weight:bold; text-decoration:underline;">🌐 Portal Oficial Entrust TrustedCare (https://trustedcare.entrust.com) ↗</a></span>
+            ${escapeHtml(stripReportEmojis(forensicFallback.postMortem?.executiveVerdict || ''))}
+            <span style="margin-left:8px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; font-weight:bold; text-decoration:underline;">Portal Oficial Entrust TrustedCare (https://trustedcare.entrust.com)</a></span>
           </div>
         </div>
         <table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:16px;">
@@ -4626,10 +4689,10 @@ document.addEventListener('DOMContentLoaded', () => {
         <div style="background:${tomcatErrSummary > 0 ? '#fef2f2' : (tomcatWarnSummary > 0 ? '#fffbeb' : '#f0fdf4')}; border:1px solid ${tomcatErrSummary > 0 ? '#fca5a5' : (tomcatWarnSummary > 0 ? '#fcd34d' : '#86efac')}; border-left:5px solid ${tomcatErrSummary > 0 ? '#ea580c' : (tomcatWarnSummary > 0 ? '#d97706' : '#16a34a')}; padding:10px 14px; border-radius:6px; margin-bottom:10px; font-size:11px;">
           <strong style="color:${tomcatErrSummary > 0 ? '#9a3412' : (tomcatWarnSummary > 0 ? '#92400e' : '#166534')};">
             ${tomcatErrSummary > 0
-              ? `☕ ALERTA EN CONTENEDOR APACHE TOMCAT / JVM: ${tomcatErrSummary.toLocaleString()} fallo(s) crítico(s) y ${tomcatWarnSummary.toLocaleString()} advertencia(s) detectadas en catalina.out`
+              ? `[TOMCAT / JVM] ALERTA EN CONTENEDOR APACHE TOMCAT / JVM: ${tomcatErrSummary.toLocaleString()} fallo(s) crítico(s) y ${tomcatWarnSummary.toLocaleString()} advertencia(s) detectadas en catalina.out`
               : (tomcatWarnSummary > 0
-                ? `☕ ADVERTENCIA EN CONTENEDOR TOMCAT / JVM: 0 fallos críticos, ${tomcatWarnSummary.toLocaleString()} advertencia(s) de hilos/pool registradas`
-                : '☕ CONTENEDOR APACHE TOMCAT / JVM: SALUDABLE (0 excepciones críticas Java/JVM ni saturación de hilos detectada)')}
+                ? `[TOMCAT / JVM] ADVERTENCIA EN CONTENEDOR TOMCAT / JVM: 0 fallos críticos, ${tomcatWarnSummary.toLocaleString()} advertencia(s) de hilos/pool registradas`
+                : '[TOMCAT / JVM] CONTENEDOR APACHE TOMCAT / JVM: SALUDABLE (0 excepciones críticas Java/JVM ni saturación de hilos detectada)')}
           </strong>
         </div>
         ${tomcatIndicatorsRows ? `
@@ -4654,9 +4717,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const pmBd = (fmData && fmData.postMortem && fmData.postMortem.breakdown) ? fmData.postMortem.breakdown : null;
     const count520Total = pmBd ? Number(pmBd.authentication520Errors || 0) : sortedIncidents.filter(i => numericEntrustRe.test(i.code)).reduce((acc, i) => acc + i.count, 0);
     const countAudTotal = sortedIncidents.filter(i => /^AUD/i.test(i.code)).reduce((acc, i) => acc + i.count, 0);
-    const countAudCritTotal = pmBd
-      ? Number(pmBd.auditCriticalErrors || 0)
-      : sortedIncidents.filter(i => /^AUD/i.test(i.code) && (Number(i.failCount || 0) > 0 || /^(?:AUD110|AUD125|AUD126|AUD127|AUD150|AUD153|AUD154|AUD2309|AUD4005|AUD6002)$/i.test(i.code))).reduce((acc, i) => acc + (Number(i.failCount || 0) > 0 ? Number(i.failCount) : i.count), 0);
+    const fallbackAudCrit = sortedIncidents
+      .filter(i => critAudCodeRe.test(i.code) || (/^AUD/i.test(i.code) && Number(i.failCount || 0) > 0))
+      .reduce((acc, i) => acc + (Number(i.failCount || 0) > 0 ? Number(i.failCount) : Number(i.count || 0)), 0);
+    const countAudCritTotal = Math.max(pmBd ? Number(pmBd.auditCriticalErrors || 0) : 0, fallbackAudCrit);
     const countOraTotal = pmBd ? Number(pmBd.databaseCodeErrors || 0) : sortedIncidents.filter(i => /^ORA|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(i.code)).reduce((acc, i) => acc + (Number(i.failCount || 0) > 0 ? Number(i.failCount) : i.count), 0);
     const countTomcatErrTotal = pmBd
       ? Number(pmBd.tomcatJvmErrors || 0)
@@ -4668,17 +4732,116 @@ document.addEventListener('DOMContentLoaded', () => {
       ? sortedIncidents.filter(i => /bulkidentityguard|\.assignedgrid|idaas/i.test(i.code)).reduce((acc, i) => acc + i.count, 0)
       : sortedIncidents.filter(i => !numericEntrustRe.test(i.code) && !/^(?:AUD|ORA-|JDBC_SQL_EXCEPTION|SQL_EXCEPTION|TOMCAT_|JVM_)/i.test(i.code)).reduce((acc, i) => acc + i.count, 0);
 
+    // Construir Sección 1 (Ejecutivo): Comparativa Volumétrica Multi-Servidor y detección de Nodo Caliente (Hot-Node)
+    const auditedFiles = (state.loadedFiles && state.loadedFiles.length > 0)
+      ? state.loadedFiles
+      : [{
+          name: (state.logs && state.logs[0]?.sourceFile) || 'identityguard_system.log',
+          count: totalCount,
+          realErrors: criticalLogsCount,
+          realWarnings: warningLogsCount,
+          size: 0,
+          nodeName: 'IdentityGuard Core'
+        }];
+
+    const bySrvMap = {};
+    auditedFiles.forEach(f => {
+      const s = stripReportEmojis(f.serverTag || f.nodeName || 'Servidor Principal') || 'Servidor Principal';
+      if (!bySrvMap[s]) {
+        bySrvMap[s] = { server: s, files: 0, count: 0, errors: 0, warnings: 0, hasCatalina: false, catalinaErrors: 0 };
+      }
+      bySrvMap[s].files += 1;
+      bySrvMap[s].count += Number(f.count || f.linesProcessed || 0);
+      bySrvMap[s].errors += Number(f.realErrors || f.errors || 0);
+      bySrvMap[s].warnings += Number(f.realWarnings || f.warnings || 0);
+      if (/catalina|tomcat|localhost\./i.test(f.name || '')) {
+        bySrvMap[s].hasCatalina = true;
+        bySrvMap[s].catalinaErrors += Number(f.realErrors || f.errors || 0);
+      }
+    });
+    const totalSrvErrors = Object.values(bySrvMap).reduce((a, s) => a + s.errors, 0);
+    const totalSrvEvents = Object.values(bySrvMap).reduce((a, s) => a + s.count, 0);
+    const srvList = Object.values(bySrvMap).map(s => {
+      const errShare = totalSrvErrors > 0 ? (s.errors / totalSrvErrors) : 0;
+      const trafficShare = totalSrvEvents > 0 ? (s.count / totalSrvEvents) : 0;
+      const errPctNum = s.count > 0 ? ((s.errors / s.count) * 100) : 0;
+      const healthPct = Math.max(0, Math.min(100, 100 - errPctNum));
+      const isHot = Object.keys(bySrvMap).length >= 2 && s.errors > 0 && (errShare >= 0.50 || (healthPct < 99.9 && s.hasCatalina));
+      return { ...s, errShare, trafficShare, errPctNum, healthPct, isHot };
+    }).sort((a, b) => (b.errors - a.errors) || (b.count - a.count));
+    const hotNode = srvList.find(s => s.isHot) || null;
+
+    const serversComparisonRowsHtml = srvList.map((s, sIdx) => {
+      const pct = s.errPctNum.toFixed(2);
+      const hlth = s.healthPct.toFixed(2);
+      const hlthColor = s.healthPct >= 99.9 ? '#059669' : (s.healthPct >= 99.0 ? '#d97706' : '#dc2626');
+      const hotBadge = s.isHot
+        ? ' <span style="display:inline-block; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:1px 5px; border-radius:3px; font-weight:800; font-size:8.5px; margin-left:4px;">[NODO CRÍTICO]</span>'
+        : '';
+      return `<tr style="background:${s.isHot ? '#fef2f2' : (sIdx % 2 === 0 ? '#ffffff' : '#f8fafc')};">
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; font-weight:bold; color:#0f172a;">${escapeHtml(s.server)}${hotBadge}</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center;">${s.files}</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${s.count.toLocaleString()} (${totalSrvEvents > 0 ? (s.trafficShare * 100).toFixed(1) : '0.0'}%)</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:right; color:${s.errors > 0 ? '#dc2626' : '#15803d'}; font-weight:bold; font-family:monospace;">${s.errors.toLocaleString()} (${pct}%)</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:right; color:#d97706; font-family:monospace;">${s.warnings.toLocaleString()}</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center; font-weight:bold; color:${hlthColor}; font-family:monospace;">${hlth}%</td>
+      </tr>`;
+    }).join('');
+
+    const hotNodeBannerHtml = hotNode ? `
+      <div style="margin-top:8px; background:#fff1f2; border:1px solid #fda4af; border-left:4px solid #dc2626; padding:8px 10px; border-radius:4px; font-size:10.5px; color:#881337;">
+        <strong>[AISLAMIENTO DE NODO CRÍTICO]:</strong> El nodo <strong>${escapeHtml(hotNode.server)}</strong> concentra el <strong>${(hotNode.errShare * 100).toFixed(1)}%</strong> de los fallos críticos del clúster (<strong>${hotNode.errors.toLocaleString()}</strong> errores) y el <strong>${(hotNode.trafficShare * 100).toFixed(1)}%</strong> del tráfico auditado, registrando una salud de <strong>${hotNode.healthPct.toFixed(2)}%</strong>${hotNode.hasCatalina ? ' e incluyendo eventos en <code>catalina.out</code>' : ''}. Se recomienda auditar de inmediato la distribución del balanceador de carga (<strong>F5/ADC</strong>) hacia este nodo y extraer los stack traces de <code>TOMCAT_JAVA_EXCEPTION</code>.
+      </div>` : '';
+
+    const serversComparisonSectionHtml = srvList.length ? `
+      <div id="rpt-sec-servers" class="rpt-s-exec" style="margin-bottom:22px; page-break-inside:avoid;">
+        <h3 style="color:#0a3d6d; border-left:4px solid #0284c7; padding-left:10px; margin-bottom:10px; font-size:15px;">
+          1. Comparativa Volumétrica Multi-Servidor (${srvList.length} Nodo${srvList.length === 1 ? '' : 's'})
+        </h3>
+        <table class="report-table" style="width:100%; border-collapse:collapse; font-size:10.5px;">
+          <thead>
+            <tr style="background:#f1f5f9;">
+              <th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:left;">Servidor / Nodo</th>
+              <th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:center;">Archivos</th>
+              <th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:right;">Eventos (% Tráfico)</th>
+              <th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:right;">Errores Críticos</th>
+              <th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:right;">Alertas (WARN)</th>
+              <th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:center;">Salud</th>
+            </tr>
+          </thead>
+          <tbody>${serversComparisonRowsHtml}</tbody>
+        </table>
+        ${hotNodeBannerHtml}
+      </div>` : '';
+
+    const lic5106Entry = allUniqueCodesMap.get('AUD5106');
+    const cert160Entry = allUniqueCodesMap.get('AUD160');
+    const cert161Entry = allUniqueCodesMap.get('AUD161');
+    const redFlagItems = [];
+    if (lic5106Entry) {
+      redFlagItems.push(`<div><strong>Licencia Soft Token Expirada (<code>AUD5106</code> — ${Number(lic5106Entry.count || 0).toLocaleString()} evento(s)):</strong> <em>Transaction Verification with Soft Token License Over Expiry</em> — riesgo inmediato de continuidad operativa en firma de transacciones; renovar e instalar licencia en Entrust Admin Console.</div>`);
+    }
+    if (cert160Entry || cert161Entry) {
+      const certTotalCnt = Number(cert160Entry?.count || 0) + Number(cert161Entry?.count || 0);
+      const certCodeLbl = [cert160Entry ? 'AUD160' : '', cert161Entry ? 'AUD161' : ''].filter(Boolean).join('/');
+      redFlagItems.push(`<div><strong>Certificado X.509 en Riesgo (<code>${certCodeLbl}</code> — ${certTotalCnt.toLocaleString()} evento(s)):</strong> Validar fecha de expiración en Keystore mediante <code>keytool</code> y rotar certificado en todos los nodos del clúster antes del vencimiento.</div>`);
+    }
+    const phase1RedFlagHtml = redFlagItems.length > 0
+      ? `<div style="border:1.5px solid #dc2626; background:#fff1f2; color:#991b1b; padding:6px 8px; border-radius:4px; margin-bottom:8px; font-size:10px;"><div style="font-weight:900; margin-bottom:3px;">[URGENCIA OPERATIVA - BANDERA ROJA]</div>${redFlagItems.join('')}</div>`
+      : '';
+
     const topFailedUsersPills = sortedForensicUsers
       .filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock)
       .slice(0, 5)
-      .map(u => `<span class="rpt-user-pill" style="display:inline-block; max-width:100%; background:#ffffff; color:#991b1b; border:1px solid #fecaca; border-radius:4px; padding:2px 6px; font-family:Consolas, monospace; font-size:9.5px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">${u.isLocked ? '🔒 ' : ''}${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`)
+      .map(u => `<span class="rpt-user-pill" style="display:inline-block; max-width:100%; background:#ffffff; color:#991b1b; border:1px solid #fecaca; border-radius:4px; padding:2px 6px; font-family:Consolas, monospace; font-size:9.5px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">${u.isLocked ? '[BLOQ] ' : ''}${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`)
       .join('');
     const topUsersChipsBlock = topFailedUsersPills
       ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 8px 0;">${topFailedUsersPills}</div>`
       : '';
-    const dynamicPhase1Html = (usersWithErrorsCount > 0 || count520Total > 0 || countAudTotal > 0 || countTomcatErrTotal > 0)
-      ? `<div style="margin-bottom:6px;">• Auditar ${lockedUsersCount > 0 ? `<strong>${lockedUsersCount}</strong> cuenta(s) bloqueada(s) activa(s) y ` : ''}<strong>${usersWithErrorsCount}</strong> cuenta(s) con fallos registrados${recoveredLockCount > 0 ? ` (${recoveredLockCount} con bloqueo previo recuperado)` : ''}:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar <strong>${count520Total.toLocaleString()}</strong> errores <code>5xxxxx/520xxx</code>, <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallos Tomcat/JVM y <strong>${countAudTotal.toLocaleString()}</strong> eventos <code>AUDxxx</code>.</div><div>• Validar accesos administrativos y trazas de sistema (${countSysOrIdaasTotal.toLocaleString()} eventos).</div>`
+    const phase1CoreBody = (usersWithErrorsCount > 0 || count520Total > 0 || countAudTotal > 0 || countTomcatErrTotal > 0)
+      ? `<div style="margin-bottom:6px;">• Auditar ${lockedUsersCount > 0 ? `<strong>${lockedUsersCount}</strong> cuenta(s) bloqueada(s) activa(s) y ` : ''}<strong>${usersWithErrorsCount}</strong> cuenta(s) con fallos registrados${recoveredLockCount > 0 ? ` (${recoveredLockCount} con bloqueo previo recuperado)` : ''}:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar <strong>${count520Total.toLocaleString()}</strong> errores <code>5xxxxx/520xxx</code>, <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallos Tomcat/JVM y <strong>${countAudCritTotal.toLocaleString()}</strong> eventos <code>AUD</code> críticos (${countAudTotal.toLocaleString()} totales).</div><div>• Validar accesos administrativos y trazas de sistema (${countSysOrIdaasTotal.toLocaleString()} eventos).</div>`
       : `• Operación inmediata sin bloqueos críticos activos (0 cuentas bloqueadas).<br>• Mantener monitoreo preventivo sobre servicios de autenticación Entrust IdentityGuard OnPremise.`;
+    const dynamicPhase1Html = `${phase1RedFlagHtml}${phase1CoreBody}`;
 
     const dynamicPhase2Html = countOraTotal > 0 || dbHealthObj.totalDbIncidents > 0 || countTomcatErrTotal > 0
       ? `• Atender <strong>${Math.max(dbHealthObj.totalDbIncidents || 0, countOraTotal).toLocaleString()}</strong> incidente(s) de persistencia Oracle/JDBC y <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallo(s) Tomcat/JVM.<br>• Ajustar parámetros de pool JDBC/Tomcat y memoria JVM en <code>catalina.out</code> / <code>server.xml</code>.<br>• Sincronizar identidades afectadas en repositorio LDAP/Active Directory.`
@@ -4688,11 +4851,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Veredicto Ejecutivo: 100% derivado de contadores reales (sin texto de plantilla)
     const dbIncidentsReal = Math.max(dbHealthObj.totalDbIncidents || 0, countOraTotal);
-    let verdictLevel = 'NOMINAL', verdictColor = '#16a34a', verdictBg = '#f0fdf4', verdictIcon = '✅';
-    if (dbIncidentsReal > 0 || countTomcatErrTotal > 0) { verdictLevel = 'ALTO'; verdictColor = '#dc2626'; verdictBg = '#fef2f2'; verdictIcon = '🚨'; }
-    else if (lockedUsersCount > 0 || recoveredLockCount > 0 || count520Total > 0) { verdictLevel = 'MEDIO'; verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '⚠️'; }
+    let verdictLevel = 'NOMINAL', verdictColor = '#16a34a', verdictBg = '#f0fdf4', verdictIcon = '[OK]';
+    if (dbIncidentsReal > 0 || countTomcatErrTotal > 0 || countAudCritTotal > 0) { verdictLevel = 'ALTO'; verdictColor = '#dc2626'; verdictBg = '#fef2f2'; verdictIcon = '[CRÍTICO]'; }
+    else if (lockedUsersCount > 0 || recoveredLockCount > 0 || count520Total > 0) { verdictLevel = 'MEDIO'; verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '[ALERTA]'; }
     const topThreeHtml = sortedIncidents.slice(0, 3).map((it, i) => `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #cbd5e1; font-size:11px;"><span><strong>${i + 1}.</strong> <code>${escapeHtml(it.code)}</code></span><strong style="font-family:monospace;">${it.count.toLocaleString()} (${formatPctStr(it.count, totalCount)})</strong></div>`).join('') || `<div style="font-size:11px; color:#64748b;">Sin códigos de error en la muestra.</div>`;
-    const priorityUsersHtml = sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock).slice(0, 8).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:2px 3px 0 0; padding:2px 7px; border-radius:10px; font-family:monospace; font-size:10px; font-weight:800; background:${u.isLocked ? '#ffe4e6' : '#fef3c7'}; color:${u.isLocked ? '#be123c' : '#92400e'}; border:1px solid ${u.isLocked ? '#fda4af' : '#fcd34d'};">${u.isLocked ? '🔒' : (u.hadHistoricalLock ? '🔄' : '⚠️')} ${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`).join('') || '<span style="font-size:10.5px; color:#15803d; font-weight:700;">Ninguna: todos los usuarios sin fallas.</span>';
+    const priorityUsersHtml = sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock).slice(0, 8).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:2px 3px 0 0; padding:2px 7px; border-radius:10px; font-family:monospace; font-size:10px; font-weight:800; background:${u.isLocked ? '#ffe4e6' : '#fef3c7'}; color:${u.isLocked ? '#be123c' : '#92400e'}; border:1px solid ${u.isLocked ? '#fda4af' : '#fcd34d'};">${u.isLocked ? '[BLOQ]' : (u.hadHistoricalLock ? '[REC]' : '[WARN]')} ${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`).join('') || '<span style="font-size:10.5px; color:#15803d; font-weight:700;">Ninguna: todos los usuarios sin fallas.</span>';
     const userFailureScopeTotal = (fmData && typeof fmData.totalUserErrorEvents === 'number')
       ? fmData.totalUserErrorEvents
       : sortedForensicUsers.reduce((acc, u) => acc + Number(u.errors || 0), 0);
@@ -4706,7 +4869,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div style="font-size:11.5px; color:#1e293b; line-height:1.55;">
             <div>• <strong>${usersWithErrorsCount.toLocaleString()}</strong> de <strong>${totalValidUsersCount.toLocaleString()}</strong> usuarios presentan fallas; <strong>${lockedUsersCount.toLocaleString()}</strong> con bloqueo activo${recoveredLockCount > 0 ? ` (<strong>${recoveredLockCount.toLocaleString()}</strong> con bloqueo previo recuperado)` : ''}.</div>
             <div>• Fallos <code>520xxxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>Tomcat/JVM</code>: <strong>${countTomcatErrTotal.toLocaleString()}</strong> • <code>AUD</code>: <strong>${countAudTotal.toLocaleString()}</strong> (${countAudCritTotal.toLocaleString()} críticos).</div>
-            <div style="font-size:10px; color:#475569; margin-top:2px;">ℹ️ Alcance: Incidentes globales del clúster = <strong>${criticalLogsCount.toLocaleString()}</strong> (incluye contenedor Tomcat/JVM y sistema); fallas atribuibles a usuarios nominales en Censo CSV = <strong>${userFailureScopeTotal.toLocaleString()}</strong>.</div>
+            <div style="font-size:10px; color:#475569; margin-top:2px;">[ALCANCE] Incidentes globales del clúster = <strong>${criticalLogsCount.toLocaleString()}</strong> (incluye contenedor Tomcat/JVM y sistema); fallas atribuibles a usuarios nominales en Censo CSV = <strong>${userFailureScopeTotal.toLocaleString()}</strong>.</div>
             <div>• Base de datos: <strong>${dbIncidentsReal === 0 ? 'SALUDABLE (0 errores ORA/JDBC)' : dbIncidentsReal.toLocaleString() + ' incidentes de persistencia'}</strong> • Tomcat/JVM: <strong>${countTomcatErrTotal === 0 ? 'SALUDABLE' : countTomcatErrTotal.toLocaleString() + ' fallos críticos'}</strong>.</div>
             <div>• Índice de salud de la muestra: <strong>${healthValStr}</strong>.</div>
             <div style="margin-top:8px;"><span style="font-size:10px; font-weight:800; color:#0a3d6d; text-transform:uppercase;">Cuentas a atender primero:</span><br>${priorityUsersHtml}</div>
@@ -4720,7 +4883,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let corrSectionHtml = `
       <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:14px; border-radius:6px; margin-bottom:25px; page-break-inside:avoid;">
-        <h4 style="margin:0 0 10px 0; color:#0a3d6d; font-size:13px; font-weight:800;">${i18n.multiFileCorrelation.replace('{files}', corr.totalFiles)}</h4>
+        <h4 style="margin:0 0 10px 0; color:#0a3d6d; font-size:13px; font-weight:800;">3B. ${i18n.multiFileCorrelation.replace('{files}', corr.totalFiles)}</h4>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:12px;">
     `;
 
@@ -4728,7 +4891,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (layer.count === 0 && layer.files.length === 0) return;
       corrSectionHtml += `
         <div style="background:#fff; border:1px solid #e2e8f0; padding:8px 10px; border-radius:4px; font-size:11px;">
-          <div style="font-weight:bold; color:#0a3d6d; margin-bottom:2px;">${layer.name}</div>
+          <div style="font-weight:bold; color:#0a3d6d; margin-bottom:2px;">${escapeHtml(stripReportEmojis(layer.name))}</div>
           <div style="color:#64748b;">${i18n.filesLabel} <strong>${layer.files.length}</strong> | ${i18n.logsLabel} <strong style="color:#0284c7;">${layer.count.toLocaleString()}</strong></div>
           <div style="color:${layer.errors > 0 ? '#dc2626' : '#10b981'}; font-weight:bold;">${i18n.incidentsLabel} ${layer.errors.toLocaleString()}</div>
         </div>
@@ -4739,7 +4902,7 @@ document.addEventListener('DOMContentLoaded', () => {
     corr.correlations.forEach(c => {
       corrSectionHtml += `
         <div style="margin-bottom:6px; padding:6px 8px; background:#fff; border-left:3px solid ${c.severity === 'CRITICAL' ? '#dc2626' : '#0284c7'}; border-radius:3px; border:1px solid #e2e8f0; border-left-width:3px;">
-          <strong>${escapeHtml(c.source)} ➔ ${escapeHtml(c.target)} (${escapeHtml(c.type)}):</strong> ${escapeHtml(c.evidence)}
+          <strong>${escapeHtml(stripReportEmojis(c.source))} -&gt; ${escapeHtml(stripReportEmojis(c.target))} (${escapeHtml(c.type)}):</strong> ${escapeHtml(stripReportEmojis(c.evidence))}
         </div>
       `;
     });
@@ -4751,10 +4914,10 @@ document.addEventListener('DOMContentLoaded', () => {
           <thead>
             <tr style="background:#0a3d6d; color:#ffffff; text-align:left; page-break-inside:avoid; break-inside:avoid;">
               <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:13%; text-align:center;">${i18n.thFamily}</th>
-              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:18%;">Servicio &amp; Usuarios Afectados</th>
-              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:27%;">Evento, Significado &amp; Evidencia Real</th>
-              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:20%;">${i18n.thRootCause}</th>
-              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:22%;">${i18n.thRemediation}</th>
+              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:22%;">Servicio &amp; Usuarios Afectados</th>
+              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:25%;">Evento, Significado &amp; Evidencia Real</th>
+              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:19%;">${i18n.thRootCause}</th>
+              <th style="padding:8px 6px; border:1px solid #0a3d6d; background:#0a3d6d; color:#fff; width:21%;">${i18n.thRemediation}</th>
             </tr>
           </thead>
           <tbody>
@@ -4762,18 +4925,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </tbody>
         </table>`;
 
-    // Construir Sección 2: Inventario Forense & Desglose por Fuentes y Archivos Rotados
-    const auditedFiles = (state.loadedFiles && state.loadedFiles.length > 0)
-      ? state.loadedFiles
-      : [{
-          name: (state.logs && state.logs[0]?.sourceFile) || 'identityguard_system.log',
-          count: totalCount,
-          realErrors: criticalLogsCount,
-          realWarnings: warningLogsCount,
-          size: 0,
-          nodeName: '🛡️ IdentityGuard Core'
-        }];
-
+    // Construir Sección 3: Inventario Forense & Desglose por Fuentes y Archivos Rotados
     let filesTableRowsHtml = '';
     let filesWithErrorsCount = 0;
     let samFilesCount = 0;
@@ -4786,27 +4938,27 @@ document.addEventListener('DOMContentLoaded', () => {
     auditedFiles.forEach((file, fIdx) => {
       const fName = file.name || `Archivo #${fIdx + 1}`;
       const fLower = fName.toLowerCase();
-      let fLayer = '⚙️ Sistema / Otros Logs';
+      let fLayer = 'Sistema / Otros Logs';
       let fBadgeBg = '#f1f5f9';
       let fBadgeColor = '#475569';
 
       if (fLower.includes('sam_system') || fLower.includes('sam_audit') || fLower.includes('sam.')) {
-        fLayer = '🌐 SAM Gateway';
+        fLayer = 'SAM Gateway';
         fBadgeBg = '#e0f2fe';
         fBadgeColor = '#0369a1';
         samFilesCount++;
       } else if (fLower.includes('identityguard_system') || fLower.includes('ig_system') || fLower.includes('system.log')) {
-        fLayer = '🛡️ IdentityGuard Core (IG.SYSTEM)';
+        fLayer = 'IdentityGuard Core (IG.SYSTEM)';
         fBadgeBg = '#fee2e2';
         fBadgeColor = '#991b1b';
         coreFilesCount++;
       } else if (fLower.includes('identityguard_audit') || fLower.includes('ig_audit') || fLower.includes('audit.log')) {
-        fLayer = '📋 IdentityGuard Audit (IG.AUDIT)';
+        fLayer = 'IdentityGuard Audit (IG.AUDIT)';
         fBadgeBg = '#fef3c7';
         fBadgeColor = '#92400e';
         auditFilesCount++;
       } else if (fLower.includes('catalina') || fLower.includes('tomcat') || fLower.includes('localhost.')) {
-        fLayer = '☕ Tomcat / JVM (catalina.out)';
+        fLayer = 'Tomcat / JVM (catalina.out)';
         fBadgeBg = '#ffedd5';
         fBadgeColor = '#c2410c';
         tomcatFilesCount++;
@@ -4816,35 +4968,38 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const fLines = Number(file.count || file.linesProcessed || 0);
       const fErrors = Number(file.realErrors || file.errors || 0);
+      const fWarnings = Number(file.realWarnings || file.warnings || 0);
 
       if (fErrors > 0) filesWithErrorsCount++;
-      enrichedAuditedFiles.push({ file, fName, fLower, fLayer, fBadgeBg, fBadgeColor, fLines, fErrors });
+      enrichedAuditedFiles.push({ file, fName, fLower, fLayer, fBadgeBg, fBadgeColor, fLines, fErrors, fWarnings });
     });
 
     enrichedAuditedFiles
       .sort((a, b) => (b.fErrors - a.fErrors) || (b.fLines - a.fLines))
       .slice(0, 200)
       .forEach((item, fIdx) => {
-        const { file, fName, fLower, fLayer, fBadgeBg, fBadgeColor, fLines, fErrors } = item;
+        const { file, fName, fLower, fLayer, fBadgeBg, fBadgeColor, fLines, fErrors, fWarnings } = item;
         const fSizeStr = file.size ? `${(file.size / (1024 * 1024)).toFixed(2)} MB` : '-';
         const pctOfTotal = totalCount > 0 ? ((fLines / totalCount) * 100).toFixed(1) + '%' : '-';
-        const srvLabel = file.serverTag || file.nodeName || '';
-        const dateSpanLabel = [file.minDate, file.maxDate].filter(Boolean).join(' ➔ ');
-        const metaSubLine = [srvLabel ? `🖥️ ${srvLabel}` : '', dateSpanLabel ? `📅 ${dateSpanLabel}` : ''].filter(Boolean).join(' • ');
+        const srvLabel = stripReportEmojis(file.serverTag || file.nodeName || '');
+        const dateSpanLabel = [file.minDate, file.maxDate].filter(Boolean).join(' -> ');
+        const metaSubLine = [srvLabel ? `Nodo: ${srvLabel}` : '', dateSpanLabel ? `Ventana: ${dateSpanLabel}` : ''].filter(Boolean).join(' | ');
 
         let statusBadge = '';
         if (fErrors > 0) {
-          statusBadge = `<span style="display:inline-block; line-height:1.35; max-width:100%; white-space:normal; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">🚨 ${fErrors.toLocaleString()} Fallos Críticos</span>`;
+          statusBadge = `<span style="display:inline-block; line-height:1.35; max-width:100%; white-space:normal; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">[CRÍTICO] ${fErrors.toLocaleString()} Fallos</span>${fWarnings > 0 ? `<div style="font-size:8.5px; color:#92400e; font-weight:700; margin-top:2px;">+ ${fWarnings.toLocaleString()} adv. (WARN)</div>` : ''}`;
         } else if (fLower.includes('audit')) {
-          statusBadge = `<span style="display:inline-block; line-height:1.35; max-width:100%; white-space:normal; background:#fef3c7; color:#92400e; border:1px solid #fde68a; padding:2px 8px; border-radius:12px; font-weight:700; font-size:10px;">📋 Trazabilidad Audit</span>`;
+          statusBadge = `<span style="display:inline-block; line-height:1.35; max-width:100%; white-space:normal; background:#fef3c7; color:#92400e; border:1px solid #fde68a; padding:2px 8px; border-radius:12px; font-weight:700; font-size:10px;">[AUDIT] Trazabilidad (0 Fallas)</span>`;
+        } else if (fWarnings > 0) {
+          statusBadge = `<span style="display:inline-block; line-height:1.35; max-width:100%; white-space:normal; background:#fef3c7; color:#92400e; border:1px solid #fde68a; padding:2px 8px; border-radius:12px; font-weight:700; font-size:10px;">[WARN] ${fWarnings.toLocaleString()} Adv. (0 Fallas)</span>`;
         } else {
-          statusBadge = `<span style="display:inline-block; line-height:1.35; max-width:100%; white-space:normal; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 8px; border-radius:12px; font-weight:700; font-size:10px;">✅ Nominal (0 Fallas)</span>`;
+          statusBadge = `<span style="display:inline-block; line-height:1.35; max-width:100%; white-space:normal; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 8px; border-radius:12px; font-weight:700; font-size:10px;">[OK] Nominal (0 Fallas)</span>`;
         }
 
         filesTableRowsHtml += `
           <tr style="background:${fIdx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
             <td style="padding:7px 8px; border:1px solid #cbd5e1; font-family:monospace; font-size:11px; font-weight:bold; color:#0f172a; word-break:break-all;">
-              📄 ${escapeHtml(fName)}
+              ${escapeHtml(fName)}
               ${metaSubLine ? `<div style="font-size:9px; color:#64748b; font-weight:600; margin-top:2px; word-break:normal;">${escapeHtml(metaSubLine)}</div>` : ''}
             </td>
             <td style="padding:7px 8px; border:1px solid #cbd5e1; font-size:10.5px;">
@@ -4870,13 +5025,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const extraFilesMsg = isEn
         ? `+ ${auditedFiles.length - 200} additional files in consolidated session (Top 200 by errors/volume shown)`
         : `+ ${auditedFiles.length - 200} archivos adicionales consolidados en la sesión (mostrando Top 200 por fallos/volumen)`;
-      filesTableRowsHtml += `<tr><td colspan="6" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">📁 ${extraFilesMsg}</td></tr>`;
+      filesTableRowsHtml += `<tr><td colspan="6" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">${extraFilesMsg}</td></tr>`;
     }
 
     const filesInventorySectionHtml = `
       <div style="margin-top:20px; margin-bottom:25px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
-          2. Inventario Forense &amp; Desglose por Fuentes y Archivos Rotados [${auditedFiles.length} Archivos Auditados | ${totalCount.toLocaleString()} Eventos]
+          3. Inventario Forense &amp; Desglose por Fuentes y Archivos Rotados [${auditedFiles.length} Archivos Auditados | ${totalCount.toLocaleString()} Eventos]
         </h3>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px;">
           <div style="background:#f0f9ff; border:1px solid #bae6fd; padding:10px 12px; border-radius:6px; font-size:11px;">
@@ -4923,7 +5078,7 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
     `;
 
-    // Construir Sección 3: Matriz Forense Completa de Errores Críticos (520xxx / 5xxxxx / ORA-JDBC / Tomcat-JVM / AUD-Fail)
+    // Construir Sección 4: Matriz Forense Completa de Errores Críticos (520xxx / 5xxxxx / ORA-JDBC / Tomcat-JVM / AUD-Fail)
     const isCriticalReportItem = (i) => {
       const fails = Number(i.failCount || 0);
       if (fails === 0 && /^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL)$/i.test(i.code)) {
@@ -4934,7 +5089,8 @@ document.addEventListener('DOMContentLoaded', () => {
         || numericEntrustRe.test(i.code)
         || /^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(i.code)
         || strictCriticalTomcatRe.test(i.code)
-        || /^(?:AUD110|AUD125|AUD126|AUD127|AUD150|AUD153|AUD154|AUD2309|AUD4005|AUD6002|SSH-FAIL)$/i.test(i.code)
+        || critAudCodeRe.test(i.code)
+        || /^SSH-FAIL$/i.test(i.code)
         || (i.level === 'CRITICAL' && !/^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL)$/i.test(i.code))
       );
     };
@@ -4945,17 +5101,24 @@ document.addEventListener('DOMContentLoaded', () => {
       const { code, diag, service } = item;
       const count = Number(item.failCount || 0) > 0 ? Number(item.failCount) : Number(item.count || 0);
       const famTag = numericEntrustRe.test(code)
-        ? '🚨 520xxx Core'
+        ? '520xxx Core'
         : (/^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$|JdbcCardRepository|BlobAccess/i.test(code)
-          ? '🗄️ ORA / JDBC'
-          : (/^(?:TOMCAT_|JVM_)/i.test(code) ? '☕ Tomcat / JVM' : '⚠️ AUD / Sistema Fallo'));
-      const bDiag = getBilingualDiagnostic(diag, code, service, isEn);
+          ? 'ORA / JDBC'
+          : (/^(?:TOMCAT_|JVM_)/i.test(code) ? 'Tomcat / JVM' : 'AUD / Sistema Fallo'));
+      const rawBDiag520 = getBilingualDiagnostic(diag, code, service, isEn);
+      const bDiag = rawBDiag520 ? {
+        ...rawBDiag520,
+        title: stripReportEmojis(rawBDiag520.title || ''),
+        meaning: stripReportEmojis(rawBDiag520.meaning || ''),
+        rootCause: stripReportEmojis(rawBDiag520.rootCause || ''),
+        remediation: stripReportEmojis(rawBDiag520.remediation || '')
+      } : rawBDiag520;
       const pctStr = formatPctStr(count, totalCount);
       const codeUsersEntry520 = codeToUsersLookup[code] || codeToUsersLookup[String(code).toUpperCase()] || { users: [], uniqueUsersCount: 0 };
       const affectedUsersArr = Array.isArray(codeUsersEntry520) ? codeUsersEntry520 : (codeUsersEntry520.users || []);
       const affectedUsersTotal520 = Array.isArray(codeUsersEntry520) ? codeUsersEntry520.length : Math.max(affectedUsersArr.length, Number(codeUsersEntry520.uniqueUsersCount || 0));
       const userPills = affectedUsersArr.length > 0
-        ? affectedUsersArr.slice(0, 5).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:3px; font-family:monospace; font-size:9px; font-weight:700; margin:1px;">👤 ${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join(' ') + (affectedUsersTotal520 > 5 ? ` <span style="font-size:9px; color:#64748b;">+${(affectedUsersTotal520 - 5).toLocaleString()} (${affectedUsersTotal520.toLocaleString()} totales)</span>` : '')
+        ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:3px; margin-top:4px;">` + affectedUsersArr.slice(0, 5).map(u => `<span class="rpt-user-pill" style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; overflow:visible; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:3px; font-family:monospace; font-size:9px; font-weight:700;">${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join('') + (affectedUsersTotal520 > 5 ? ` <span style="font-size:9px; color:#64748b; align-self:center;">+${(affectedUsersTotal520 - 5).toLocaleString()} (${affectedUsersTotal520.toLocaleString()} totales)</span>` : '') + `</div>`
         : '<span style="font-size:9px; color:#64748b; font-family:monospace;">Sin usuario nominal / Error de socket de motor</span>';
 
       rows520Html += `
@@ -4970,7 +5133,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ? `<div style="font-size:9px; color:#64748b; font-weight:700; line-height:1.3;">fallos / ${Number(item.count).toLocaleString()} totales (${pctStr})</div>`
               : `<div style="font-size:9.5px; color:#64748b; font-weight:600;">(${pctStr})</div>`}
           </td>
-          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10.5px; color:#0f172a; line-height:1.45;">
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10.5px; color:#0f172a; line-height:1.45; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">
             <strong style="color:#0a3d6d;">${escapeHtml(bDiag.title || code)}:</strong> ${escapeHtml(bDiag.meaning || '')}
             <div style="margin-top:4px;">${userPills}</div>
           </td>
@@ -4979,7 +5142,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </td>
           <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; color:#065f46; background:#f0fdf4; line-height:1.45;">
             ${escapeHtml(bDiag.remediation || 'Consultar guía de administración de Entrust')}
-            <div style="margin-top:4px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">🔗 Entrust TrustedCare KB ↗</a></div>
+            <div style="margin-top:4px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">Entrust TrustedCare KB</a></div>
           </td>
         </tr>
       `;
@@ -4988,10 +5151,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const top520ErrorsSectionHtml = `
       <div style="margin-top:20px; margin-bottom:25px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
-          3. Matriz Forense de Errores Críticos (520xxx / 5xxxxx / ORA / Tomcat-JVM / AUD) [${Math.max(criticalLogsCount, critSectionTotal).toLocaleString()} Fallos Reales]
+          4. Matriz Forense de Errores Críticos (520xxx / 5xxxxx / ORA / Tomcat-JVM / AUD) [${Math.max(criticalLogsCount, critSectionTotal).toLocaleString()} Fallos Reales]
         </h3>
         <div style="background:${incidents520.length > 0 ? '#fef2f2' : '#f0fdf4'}; border:1px solid ${incidents520.length > 0 ? '#fecaca' : '#bbf7d0'}; border-left:5px solid ${incidents520.length > 0 ? '#dc2626' : '#16a34a'}; padding:12px 14px; border-radius:6px; margin-bottom:12px; font-size:11px;">
-          <strong style="color:${incidents520.length > 0 ? '#991b1b' : '#15803d'}; font-size:12px;">${incidents520.length > 0 ? '🚨 HALLAZGO CRÍTICO CONSOLIDADO (CERO OMISIONES):' : '✅ NÚCLEO DE AUTENTICACIÓN NOMINAL:'}</strong>
+          <strong style="color:${incidents520.length > 0 ? '#991b1b' : '#15803d'}; font-size:12px;">${incidents520.length > 0 ? '[CRÍTICO] HALLAZGO CRÍTICO CONSOLIDADO (CERO OMISIONES):' : '[OK] NÚCLEO DE AUTENTICACIÓN NOMINAL:'}</strong>
           <div style="color:#334155; margin-top:4px; line-height:1.5;">
             ${incidents520.length > 0
               ? `Se identificaron <strong>${incidents520.length}</strong> códigos de error/fallo distintos (<code>520xxx/5xxxxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>Tomcat/JVM</code>: <strong>${countTomcatErrTotal.toLocaleString()}</strong> • <code>ORA/JDBC</code>: <strong>${countOraTotal.toLocaleString()}</strong> • <code>AUD Críticos</code>: <strong>${countAudCritTotal.toLocaleString()}</strong> • <code>Otros Fallos</code>: <strong>${countOtherCritTotal.toLocaleString()}</strong> • Total fallos críticos: <strong>${criticalLogsCount.toLocaleString()}</strong>). La tabla inferior muestra el 100% de las familias de error presentes en los archivos auditados.`
@@ -5015,7 +5178,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </table>
         ` : `
           <div style="background:#f0fdf4; border:1px solid #bbf7d0; padding:12px 14px; border-radius:6px; color:#15803d; font-size:11.5px; font-weight:700;">
-            ✅ No se registraron incidentes críticos en los archivos auditados.
+            [OK] No se registraron incidentes críticos en los archivos auditados.
           </div>
         `}
       </div>
@@ -5040,7 +5203,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div><strong style="color:#0a3d6d;">${i18n.dossier}</strong> EXP-FORENSIC-ENTRUST-2026-V5</div>
             <div><strong style="color:#0f172a;">${i18n.issueDate}</strong> ${dateStr}</div>
             <div><strong style="color:#0f172a;">${i18n.leadAuditor}</strong> ${i18n.signatureName}</div>
-            <div style="margin-top:4px;"><span style="display:inline-block; white-space:nowrap; background:#fef2f2; color:#dc2626; border:1px solid #f87171; padding:2px 8px; border-radius:3px; font-weight:800; font-size:9.5px;">${i18n.confidential}</span>${isPiiMaskEnabled() ? ' <span style="display:inline-block; white-space:nowrap; background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; padding:2px 8px; border-radius:3px; font-weight:800; font-size:9.5px; margin-left:4px;">🔒 MODO ANONIMIZADO PII (GDPR / SUDEBAN)</span>' : ''}</div>
+            <div style="margin-top:4px;"><span style="display:inline-block; white-space:nowrap; background:#fef2f2; color:#dc2626; border:1px solid #f87171; padding:2px 8px; border-radius:3px; font-weight:800; font-size:9.5px;">${i18n.confidential}</span>${isPiiMaskEnabled() ? ' <span style="display:inline-block; white-space:nowrap; background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; padding:2px 8px; border-radius:3px; font-weight:800; font-size:9.5px; margin-left:4px;">MODO ANONIMIZADO PII (GDPR / SUDEBAN)</span>' : ''}</div>
           </div>
         </div>
 
@@ -5048,7 +5211,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:5px solid #0a3d6d; padding:14px 18px; margin-bottom:20px; border-radius:6px; display:grid; grid-template-columns: 1fr 1fr; gap:16px; font-size:12px;">
           <div>
             <div style="font-size:10px; text-transform:uppercase; color:#64748b; font-weight:bold;">${i18n.targetClient}</div>
-            <div style="font-size:17px; font-weight:bold; color:#0a3d6d; margin-top:2px;">🏢 ${escapeHtml(activeClient.name)}</div>
+            <div style="font-size:17px; font-weight:bold; color:#0a3d6d; margin-top:2px;">${escapeHtml(activeClient.name)}</div>
             <div style="margin-top:4px;"><strong>${i18n.addressee}</strong> ${escapeHtml(activeClient.contact)}</div>
             <div><strong>${i18n.expertInCharge}</strong> ${i18n.signatureName} — IT Servicios</div>
           </div>
@@ -5098,9 +5261,9 @@ document.addEventListener('DOMContentLoaded', () => {
               <div><span style="display:inline-block; width:8px; height:8px; background:#0284c7; border-radius:2px; margin-right:4px;"></span> <strong>INFO:</strong> ${infoLogsCount.toLocaleString()} (${formatPctStr(infoLogsCount, totalCount)})</div>
             </div>
             <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1; display:flex; flex-wrap:wrap; gap:12px; font-size:9.5px; color:#475569; font-family:monospace;">
-              <span>📐 <strong>Volumetría:</strong></span>
+              <span><strong>[VOLUMETRÍA]:</strong></span>
               <span>Archivos: <strong>${consolidated.fileCount || 1}</strong></span>
-              <span>Servidores: <strong>${new Set((state.loadedFiles || []).map(f => f.serverTag || f.nodeName || 'Principal')).size || 1}</strong></span>
+              <span>Servidores: <strong>${srvList.length || 1}</strong></span>
               <span>Códigos Únicos: <strong>${(state.globalStreamMetrics?.totalUniqueCodes || diagMapSize || 0).toLocaleString()}</strong></span>
               <span>Usuarios Auditados: <strong>${totalValidUsersCount.toLocaleString()}</strong></span>
               <span>IPs Únicas: <strong>${(state.globalStreamMetrics?.totalUniqueIps || (state.globalStreamMetrics?.topIps || []).length || 0).toLocaleString()}</strong></span>
@@ -5131,7 +5294,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div style="font-size:8.5px; color:#64748b;">${i18n.famOraSub}</div>
               </div>
               <div style="background:#fff7ed; border:1px solid #fed7aa; padding:10px 8px; border-radius:4px; text-align:center;">
-                <div style="font-size:9.5px; color:#c2410c; font-weight:bold; text-transform:uppercase;">${isCloud ? '☁️ IDaaS Cloud' : '☕ Tomcat / JVM'}</div>
+                <div style="font-size:9.5px; color:#c2410c; font-weight:bold; text-transform:uppercase;">${isCloud ? 'IDaaS Cloud' : 'Tomcat / JVM'}</div>
                 <div style="font-size:18px; font-weight:bold; color:#ea580c; font-family:monospace; margin:2px 0;">${(isCloud ? countSysOrIdaasTotal : countTomcatErrTotal).toLocaleString()}</div>
                 <div style="font-size:8.5px; color:#64748b;">${isCloud ? 'Bulk / Sync / SAML' : `Fallos catalina (${countSysOrIdaasTotal.toLocaleString()} sys)`}</div>
               </div>
@@ -5142,59 +5305,13 @@ document.addEventListener('DOMContentLoaded', () => {
         <!-- Veredicto Ejecutivo (datos reales) -->
         ${executiveVerdictHtml}
 
-        <!-- Sección de Correlación Cruzada -->
-        <div id="rpt-sec-corr" class="rpt-s-tec">${corrSectionHtml}</div>
+        <!-- Sección 1: Comparativa Volumétrica Multi-Servidor (Ejecutivo C-Level) -->
+        ${serversComparisonSectionHtml}
 
-        <!-- Sección 1: Hallazgos & Diagnóstico -->
-        <div id="rpt-sec-hallazgos" class="rpt-s-tec">
-        <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
-          1. ${i18n.sec1Title.replace(/^1\.\s*/, '').replace('{count}', sec1DisplayCount)}
-        </h3>
-        ${section1Content}
-        </div>
-
-        <!-- Sección 2: Inventario Forense & Desglose por Fuentes y Archivos Rotados -->
-        <div id="rpt-sec-files" class="rpt-s-tec">${filesInventorySectionHtml}</div>
-
-        <!-- Sección 3: Matriz Forense de Errores Críticos 520xxx del Motor Entrust -->
-        <div id="rpt-sec-520" class="rpt-s-tec">${top520ErrorsSectionHtml}</div>
-
-        <!-- Sección 4: Análisis de Frecuencia de Errores y Usuarios Afectados -->
-        <div id="rpt-sec-frecuencia" class="rpt-s-tec" style="margin-top:20px;">
+        <!-- Sección 2: Plan Estratégico de Remediación en 3 Fases (Ejecutivo C-Level) -->
+        <div id="rpt-sec-roadmap" class="rpt-s-exec" style="margin-top:18px; margin-bottom:24px;">
           <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
-            4. ${i18n.sec2Title.replace(/^2\.\s*/, '')}
-          </h3>
-          <table class="report-table" style="width:100%; border-collapse:collapse; margin-bottom:25px; font-size:11px; table-layout:fixed; word-wrap:break-word;">
-            <thead>
-              <tr style="background:#e0f2fe; color:#0a3d6d; text-align:left; page-break-inside:avoid; break-inside:avoid;">
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:20%;">${i18n.thCodeFamily}</th>
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:34%;">Descripción &amp; Usuarios Afectados</th>
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; text-align:center; width:16%;">${i18n.thReoccurrences}</th>
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:30%;">${i18n.thDiagRootCause}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${topCodesHtml}
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Sección 5: Censo Nominal de Usuarios y Patrones de Solicitud (Solicitud 1 ➔ Solicitud N) -->
-        <div id="rpt-sec-usuarios" class="rpt-s-usr">${userCensusSectionHtml}</div>
-
-        <!-- Sección 6: Diagnóstico Verificable de Salud de Base de Datos & Post-Mortem TrustedCare -->
-        <div id="rpt-sec-db" class="rpt-s-db">${dbAndPostMortemSectionHtml}</div>
-
-        <!-- Sección 7: Cronología & Mapa de Calor Temporal -->
-        <div id="rpt-sec-heatmap" class="rpt-s-tec">${generateTimelineHeatmapHtml(targetLogs)}</div>
-
-        <!-- Sección 7B: Telemetría Operativa v3.18.0 (Latencia Real p95/p99, Consola Admin 8444 vs API 8443, Canales & Anomalías SOC) -->
-        ${buildOperationalTelemetryReportSectionHtml(fmData)}
-
-        <!-- Sección 8: Plan Estratégico de Remediación en 3 Fases (100% Basado en Evidencia) -->
-        <div id="rpt-sec-roadmap" class="rpt-s-tec" style="margin-top:20px;">
-          <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
-            8. ${i18n.sec3Title.replace(/^3\.\s*/, '').replace(/^5\.\s*/, '')}
+            2. ${i18n.sec3Title.replace(/^\d+\.\s*/, '')}
           </h3>
           <div class="rpt-phase-grid" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin-bottom:16px;">
             <div class="rpt-phase-card" style="min-width:0; overflow-wrap:anywhere; word-break:break-word; box-sizing:border-box; background:#fef2f2; border:1px solid #f87171; border-top:4px solid #dc2626; border-radius:6px; padding:12px; font-size:11px;">
@@ -5217,82 +5334,102 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
           </div>
 
-          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:16px; border-radius:6px; font-size:12px; line-height:1.6; margin-bottom:25px;">
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:16px; border-radius:6px; font-size:12px; line-height:1.6;">
             <div style="font-weight:bold; color:#0a3d6d; margin-bottom:8px;">${i18n.sec4Title}</div>
             <ul style="margin:0; padding-left:20px; color:#334155;">
-              ${generateDynamicRecommendationsHtml(targetLogs, activeClient)}
+              ${generateDynamicRecommendationsHtml(targetLogs, activeClient, { srvList, hotNode, fmData, allUniqueCodesMap, sortedForensicUsers })}
             </ul>
           </div>
+        </div>
 
-          ${(() => {
-            const bySrv = {};
-            (state.loadedFiles || []).forEach(f => {
-              const s = f.serverTag || f.nodeName || 'Servidor Principal';
-              if (!bySrv[s]) bySrv[s] = { server: s, files: 0, count: 0, errors: 0, warnings: 0 };
-              bySrv[s].files++;
-              bySrv[s].count += Number(f.count || 0);
-              bySrv[s].errors += Number(f.realErrors || 0);
-              bySrv[s].warnings += Number(f.realWarnings || 0);
-            });
-            const srvList = Object.values(bySrv);
-            if (!srvList.length) return '';
-            const srvRows = srvList.map(s => {
-              const pct = s.count > 0 ? ((s.errors / s.count) * 100).toFixed(2) : '0.00';
-              const hlth = Math.max(0, Math.min(100, 100 - parseFloat(pct))).toFixed(2);
-              return `<tr><td style="padding:6px 8px; border:1px solid #cbd5e1; font-weight:bold;">🖥️ ${escapeHtml(s.server)}</td><td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center;">${s.files}</td><td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${s.count.toLocaleString()}</td><td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:right; color:#dc2626; font-weight:bold;">${s.errors.toLocaleString()} (${pct}%)</td><td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:right; color:#d97706;">${s.warnings.toLocaleString()}</td><td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center; font-weight:bold; color:#059669;">${hlth}%</td></tr>`;
-            }).join('');
-            return `
-              <div style="margin-bottom:20px; page-break-inside:avoid;">
-                <h3 style="color:#0a3d6d; border-left:4px solid #0284c7; padding-left:10px; margin-bottom:10px; font-size:14px;">9. Comparativa Volumétrica Multi-Servidor (${srvList.length} Nodo${srvList.length === 1 ? '' : 's'})</h3>
-                <table style="width:100%; border-collapse:collapse; font-size:11px;">
-                  <thead><tr style="background:#f1f5f9;"><th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:left;">Servidor / Nodo</th><th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a;">Archivos</th><th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:right;">Eventos</th><th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:right;">Errores Críticos</th><th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; text-align:right;">Eventos AUD</th><th style="padding:6px 8px; border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a;">Salud</th></tr></thead>
-                  <tbody>${srvRows}</tbody>
-                </table>
-              </div>`;
-          })()}
+        <!-- Sección 3: Inventario Forense & Desglose por Fuentes y Archivos Rotados -->
+        <div id="rpt-sec-files" class="rpt-s-tec">${filesInventorySectionHtml}</div>
 
-          <!-- Sección de configuración movida al Explorador Completo en Topología & Config -->
+        <!-- Sección 3B: Correlación Cruzada Multi-Archivo -->
+        <div id="rpt-sec-corr" class="rpt-s-tec">${corrSectionHtml}</div>
 
-          ${(() => {
-            const notes = window.notesEngine?.notes || [];
-            if (!notes.length) return '';
-            const topKeys = Object.keys(consolidated.allCodesMap || {}).map(k => k.toLowerCase());
-            const matched = notes.filter(n => n.clientId === 'global' || n.clientId === activeClient?.id)
-              .filter(n => (n.tags || []).some(t => topKeys.some(k => k.includes(String(t).toLowerCase())))).slice(0, 5);
-            if (!matched.length) return '';
-            return `
-              <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:14px; margin-bottom:20px; font-size:11px; page-break-inside:avoid;">
-                <h3 style="color:#0369a1; margin:0 0 8px 0; font-size:13.5px;">10. Notas Técnicas &amp; Runbooks Internos Aplicables</h3>
-                ${matched.map(n => `<div style="margin-bottom:6px;"><strong>📌 [${escapeHtml(n.category)}] ${escapeHtml(n.title)}</strong> (${escapeHtml((n.tags || []).join(', '))}): ${escapeHtml((n.content || '').slice(0, 260))}</div>`).join('')}
-              </div>`;
-          })()}
+        <!-- Sección 4: Matriz Forense de Errores Críticos 520xxx del Motor Entrust -->
+        <div id="rpt-sec-520" class="rpt-s-tec">${top520ErrorsSectionHtml}</div>
 
-          <!-- Dictamen Ético, Certificación y Firma Oficial -->
-          <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:14px; margin-bottom:20px; font-size:11px; color:#475569; line-height:1.5;">
-            <strong style="color:#0a3d6d;">${i18n.ethicalTitle}</strong><br>
-            ${i18n.ethicalBody}
+        <!-- Sección 5: Hallazgos & Diagnóstico -->
+        <div id="rpt-sec-hallazgos" class="rpt-s-tec">
+          <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
+            5. ${i18n.sec1Title.replace(/^\d+\.\s*/, '').replace('{count}', sec1DisplayCount)}
+          </h3>
+          ${section1Content}
+        </div>
+
+        <!-- Sección 6: Análisis de Frecuencia de Errores y Usuarios Afectados -->
+        <div id="rpt-sec-frecuencia" class="rpt-s-tec" style="margin-top:20px;">
+          <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
+            6. ${i18n.sec2Title.replace(/^\d+\.\s*/, '')}
+          </h3>
+          <table class="report-table" style="width:100%; border-collapse:collapse; margin-bottom:25px; font-size:11px; table-layout:fixed; word-wrap:break-word;">
+            <thead>
+              <tr style="background:#e0f2fe; color:#0a3d6d; text-align:left; page-break-inside:avoid; break-inside:avoid;">
+                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:20%;">${i18n.thCodeFamily}</th>
+                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:34%;">Descripción &amp; Usuarios Afectados</th>
+                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; text-align:center; width:16%;">${i18n.thReoccurrences}</th>
+                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:30%;">${i18n.thDiagRootCause}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${topCodesHtml}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Sección 7: Censo Nominal de Usuarios y Patrones de Solicitud (Solicitud 1 -> Solicitud N) -->
+        <div id="rpt-sec-usuarios" class="rpt-s-usr">${userCensusSectionHtml}</div>
+
+        <!-- Sección 8: Diagnóstico Verificable de Salud de Base de Datos & Post-Mortem TrustedCare -->
+        <div id="rpt-sec-db" class="rpt-s-db">${dbAndPostMortemSectionHtml}</div>
+
+        <!-- Sección 9: Cronología & Mapa de Calor Temporal -->
+        <div id="rpt-sec-heatmap" class="rpt-s-tec">${generateTimelineHeatmapHtml(targetLogs)}</div>
+
+        <!-- Sección 9B: Telemetría Operativa v3.18.1 (Latencia Real p95/p99, Consola Admin 8444 vs API 8443, Canales & Anomalías SOC) -->
+        ${buildOperationalTelemetryReportSectionHtml(fmData)}
+
+        ${(() => {
+          const notes = window.notesEngine?.notes || [];
+          if (!notes.length) return '';
+          const topKeys = Object.keys(consolidated.allCodesMap || {}).map(k => k.toLowerCase());
+          const matched = notes.filter(n => n.clientId === 'global' || n.clientId === activeClient?.id)
+            .filter(n => (n.tags || []).some(t => topKeys.some(k => k.includes(String(t).toLowerCase())))).slice(0, 5);
+          if (!matched.length) return '';
+          return `
+            <div id="rpt-sec-notes" class="rpt-s-tec" style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:14px; margin-bottom:20px; font-size:11px; page-break-inside:avoid;">
+              <h3 style="color:#0369a1; margin:0 0 8px 0; font-size:13.5px;">10. Notas Técnicas &amp; Runbooks Internos Aplicables</h3>
+              ${matched.map(n => `<div style="margin-bottom:6px;"><strong>[${escapeHtml(stripReportEmojis(n.category))}] ${escapeHtml(stripReportEmojis(n.title))}</strong> (${escapeHtml((n.tags || []).join(', '))}): ${escapeHtml(stripReportEmojis((n.content || '').slice(0, 260)))}</div>`).join('')}
+            </div>`;
+        })()}
+
+        <!-- Dictamen Ético, Certificación y Firma Oficial -->
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:14px; margin-bottom:20px; font-size:11px; color:#475569; line-height:1.5;">
+          <strong style="color:#0a3d6d;">${i18n.ethicalTitle}</strong><br>
+          ${i18n.ethicalBody}
+        </div>
+
+        <!-- Firma y Cierre Oficial -->
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; padding-top:16px; border-top:2px solid #0a3d6d;">
+          <div>
+            <div style="font-size:14px; font-weight:bold; color:#0a3d6d;">${i18n.signatureName}</div>
+            <div style="font-size:11px; color:#475569;">${i18n.signatureRole}</div>
+            <div style="font-size:10.5px; color:#64748b;">IT Servicios de Venezuela, S.A. | RIF: J-30694859-0</div>
           </div>
-
-          <!-- Firma y Cierre Oficial -->
-          <div style="display:flex; justify-content:space-between; align-items:flex-end; padding-top:16px; border-top:2px solid #0a3d6d;">
-            <div>
-              <div style="font-size:14px; font-weight:bold; color:#0a3d6d;">${i18n.signatureName}</div>
-              <div style="font-size:11px; color:#475569;">${i18n.signatureRole}</div>
-              <div style="font-size:10.5px; color:#64748b;">IT Servicios de Venezuela, S.A. | RIF: J-30694859-0</div>
+          <div style="text-align:right;">
+            <div style="font-size:10.5px; color:#475569;">
+              <strong>${i18n.suiteLabel}</strong> — ${escapeHtml(activeClient.platform || 'Entrust IdentityGuard OnPremise')}<br>
+              ${i18n.confidentialUse.replace('{client}', escapeHtml(activeClient.name))}
             </div>
-            <div style="text-align:right;">
-              <div style="font-size:10.5px; color:#475569;">
-                <strong>${i18n.suiteLabel}</strong> — ${escapeHtml(activeClient.platform || 'Entrust IdentityGuard OnPremise')}<br>
-                ${i18n.confidentialUse.replace('{client}', escapeHtml(activeClient.name))}
-              </div>
-            </div>
           </div>
+        </div>
 
-          <!-- Sello SHA-256 de Autenticidad -->
-          <div style="margin-top:16px; padding:10px 14px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; font-size:10px; color:#475569; font-family:monospace; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <span style="word-break:break-all;">${i18n.digitalSeal} ${buildForensicSealHex('FORENSIC-REPORT', { client: activeClient?.name || 'Entrust', version: activeClient?.version || '', dateStamp: new Date().toISOString().slice(0, 10), totalLogs: totalCount, totalErrors: criticalLogsCount, totalWarnings: warningLogsCount, fileCount: consolidated.fileCount || 1, activeLockedUsers: lockedUsersCount, topCodes: sortedIncidents.slice(0, 10).map(x => `${x.code}:${x.count}`) })}</span>
-            <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || 'v3.18.0'))}</span>
-          </div>
+        <!-- Sello SHA-256 de Autenticidad -->
+        <div style="margin-top:16px; padding:10px 14px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; font-size:10px; color:#475569; font-family:monospace; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span style="word-break:break-all;">${i18n.digitalSeal} ${buildForensicSealHex('FORENSIC-REPORT', { client: activeClient?.name || 'Entrust', version: activeClient?.version || '', dateStamp: new Date().toISOString().slice(0, 10), totalLogs: totalCount, totalErrors: criticalLogsCount, totalWarnings: warningLogsCount, fileCount: consolidated.fileCount || 1, activeLockedUsers: lockedUsersCount, topCodes: sortedIncidents.slice(0, 10).map(x => `${x.code}:${x.count}`) })}</span>
+          <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || 'v3.18.1'))}</span>
         </div>
       </div>
     `;
@@ -5563,7 +5700,7 @@ document.addEventListener('DOMContentLoaded', () => {
     URL.revokeObjectURL(url);
   }
 
-  function generateDynamicRecommendationsHtml(targetLogs, activeClient) {
+  function generateDynamicRecommendationsHtml(targetLogs, activeClient, reportCtx = {}) {
     const items = [];
     const isEn = state.reportLanguage === 'en';
     const isCloud = isActualCloudSample();
@@ -5612,7 +5749,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const authCodes = getDetectedCodes(
-      /^(?:5202013|5202014|5205079|5205080|5201053|5203016|5203112|5203113|5205150|5203019|5203020|AUD6001|AUD6002)$/,
+      /^(?:5202013|5202014|5205079|5201053|5203016|5203112|5203113|5205150|5203019|5203020|AUD6001|AUD6002)$/,
       /\b(?:Invalid user ID or password|does not have a password|password authentication failed|failed authentication|locked out)\b/i
     );
     const notFoundCodes = getDetectedCodes(
@@ -5620,8 +5757,8 @@ document.addEventListener('DOMContentLoaded', () => {
       /\b(?:Unable to find a user for user name or alias|User .* not found)\b/i
     );
     const gridPinCodes = getDetectedCodes(
-      /^(?:5201006|5201007|5201008|5201010|5203000|5203007|5203033|5202057|5202050|5205145|5205255)$/,
-      /\b(?:Invalid response to a challenge|Card does not match|token library error|invalid token response)\b/i
+      /^(?:5201006|5201007|5201008|5201010|5203000|5203007|5203033|5202057|5202050|5205080|5205145|5205255)$/,
+      /\b(?:Invalid response to a challenge|Card does not match|token library error|invalid token response|maximum number of allowed one-time passwords)\b/i
     );
     const apiCodes = getDetectedCodes(/^(?:5202340)$/, /\bAuthorization Failure\b/i);
     const dbCodes = getDetectedCodes(
@@ -5645,20 +5782,80 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasTomcatDeploy = hasMetricCode(/\bTOMCAT_DEPLOY_ERROR\b|LifecycleException|Error listenerStart|ClassNotFoundException/i);
     const hasTomcatPool = hasMetricCode(/\bTOMCAT_THREAD_POOL\b|StuckThreadDetectionValve/i);
     const hasTomcatJavaExc = hasMetricCode(/\bTOMCAT_JAVA_EXCEPTION\b|\bTOMCAT_SEVERE\b/i);
+    const has5203017 = hasMetricCode(/\b5203017\b/i);
 
     const isMigration = isCloud && (targetLogs.some(l => /bulkidentityguard|\.assignedgrid/i.test(l.message || '') || /bulkidentityguard|\.assignedgrid/i.test(l.raw || '')) || (state.globalStreamMetrics?.topCodes || []).some(c => c.code.includes('bulkidentityguard')));
 
+    if (reportCtx && reportCtx.hotNode) {
+      const hn = reportCtx.hotNode;
+      const errSharePct = ((hn.errShare || 0) * 100).toFixed(1);
+      const trafSharePct = ((hn.trafficShare || 0) * 100).toFixed(1);
+      const hnHealth = Number(hn.healthPct ?? 100).toFixed(2);
+      if (isEn) {
+        items.push(`<li><strong>Immediate Isolation &amp; Load Balancer Review on Node ${escapeHtml(hn.server)}:</strong> This node concentrates <strong>${errSharePct}%</strong> of cluster critical failures (<strong>${Number(hn.errors || 0).toLocaleString()}</strong> errors) and <strong>${trafSharePct}%</strong> of total traffic (health <strong>${hnHealth}%</strong>). Inspect <strong>F5/ADC</strong> load-balancing weights/persistence rules toward <code>${escapeHtml(hn.server)}</code> and extract root <code>TOMCAT_JAVA_EXCEPTION</code> stack traces from its local <code>catalina.out</code>.</li>`);
+      } else {
+        items.push(`<li><strong>Aislamiento Inmediato y Revisión de Balanceo en Nodo ${escapeHtml(hn.server)}:</strong> Concentra el <strong>${errSharePct}%</strong> de los errores críticos del clúster (<strong>${Number(hn.errors || 0).toLocaleString()}</strong> fallos) con el <strong>${trafSharePct}%</strong> del tráfico y salud de <strong>${hnHealth}%</strong>. Se recomienda auditar de inmediato la distribución del balanceador de carga (<strong>F5/ADC</strong>) hacia <code>${escapeHtml(hn.server)}</code> y extraer los stack traces exactos de <code>TOMCAT_JAVA_EXCEPTION</code> en su archivo <code>catalina.out</code>.</li>`);
+      }
+    }
+
+    const ctxFm = reportCtx?.fmData || window.UserTraceReport?.forensicMatrixData || null;
+    const unp5205003 = ctxFm?.channelTelemetry?.unprefixed5205003 || null;
+    const unpUsersCnt = Number(unp5205003?.uniqueUsers || 0);
+    const unpFailCnt = Number(unp5205003?.totalFailures || 0);
+    const ipFailCounts = new Map();
+    (ctxFm?.securityAnomalies?.ipRejectionSpikes || []).forEach(sp => {
+      const sip = String(sp.sourceIp || '').trim();
+      if (sip && sip.toLowerCase() !== 'local') {
+        ipFailCounts.set(sip, (ipFailCounts.get(sip) || 0) + Number(sp.count5m || 1));
+      }
+    });
+    const ctxUsers = Array.isArray(reportCtx?.sortedForensicUsers) ? reportCtx.sortedForensicUsers : Object.values(window.UserTraceReport?.cachedStats || {});
+    ctxUsers.forEach(u => {
+      if (u && (u.isLocked || u.hadHistoricalLock || Number(u.errors || 0) > 0)) {
+        Array.from(u.ips || []).forEach(rawIp => {
+          const ip = String(rawIp || '').trim();
+          if (ip && ip.toLowerCase() !== 'local' && ip !== '-' && ip.toLowerCase() !== 'nan') {
+            ipFailCounts.set(ip, (ipFailCounts.get(ip) || 0) + Math.max(1, Number(u.errors || 1)));
+          }
+        });
+      }
+    });
+    const topIntegratorIps = Array.from(ipFailCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([ip]) => ip);
+    const hasLockSequence = authCodes.includes('AUD6002') || authCodes.includes('AUD6001') || authCodes.includes('5203113');
+    const hasUnprefixedSignal = unpFailCnt > 0 || unpUsersCnt > 0 || notFoundCodes.includes('5205003');
+    if (has5203017 || unpFailCnt > 0 || (topIntegratorIps.length > 0 && (hasLockSequence || hasUnprefixedSignal))) {
+      const ipsClauseEs = topIntegratorIps.length > 0 ? `desde las IPs integradoras <code>${topIntegratorIps.map(escapeHtml).join(', ')}</code>` : 'en los buses integradores de canales';
+      const ipsClauseEn = topIntegratorIps.length > 0 ? `originating from integrator bus IPs <code>${topIntegratorIps.map(escapeHtml).join(', ')}</code>` : 'in channel middleware buses';
+      const seqDetailEs = (has5203017 || hasLockSequence)
+        ? ` Secuencias repetitivas de bloqueo muestran <code>5203113 -&gt; AUD6001 -&gt; AUD6002${has5203017 ? ' -&gt; 5203017 (Authentication type not allowed)' : ''}</code>; validar con el equipo de canales por qué el middleware continúa enviando retos de segundo factor cuando la cuenta ya está bloqueada.`
+        : '';
+      const seqDetailEn = (has5203017 || hasLockSequence)
+        ? ` Repeated lockout flows exhibit <code>5203113 -&gt; AUD6001 -&gt; AUD6002${has5203017 ? ' -&gt; 5203017 (Authentication type not allowed)' : ''}</code>; confirm with the channels team why middleware keeps dispatching 2FA calls after account lockout.`
+        : '';
+      const unpDetailEs = hasUnprefixedSignal
+        ? ` Adicionalmente, se registraron <strong>${unpUsersCnt > 0 ? unpUsersCnt.toLocaleString() : 'múltiples'}</strong> identificador(es) sin prefijo de grupo (<code>5205003</code>${unpFailCnt > 0 ? `: ${unpFailCnt.toLocaleString()} fallos` : ''}); exigir el envío explícito del repositorio (<code>bancomercantil/</code> o <code>GR-juridico/</code>) en todas las integraciones cliente.`
+        : '';
+      const unpDetailEn = hasUnprefixedSignal
+        ? ` Additionally, <strong>${unpUsersCnt > 0 ? unpUsersCnt.toLocaleString() : 'multiple'}</strong> unprefixed account(s) triggered <code>5205003</code>${unpFailCnt > 0 ? ` (${unpFailCnt.toLocaleString()} failures)` : ''}; enforce explicit repository group prefixes (e.g. <code>bancomercantil/</code> or <code>GR-juridico/</code>) across all client API calls.`
+        : '';
+      if (isEn) {
+        items.push(`<li><strong>Middleware &amp; Integrator Channel Audit:</strong> Authentication failures and lockouts traced ${ipsClauseEn}.${seqDetailEn}${unpDetailEn}</li>`);
+      } else {
+        items.push(`<li><strong>Auditoría de Aplicaciones Integradoras y Middleware de Canales:</strong> Se correlacionaron bloqueos y fallos de identidad ${ipsClauseEs}.${seqDetailEs}${unpDetailEs}</li>`);
+      }
+    }
+
     if (isCloud || isMigration) {
       if (isEn) {
-        items.push(`<li><strong>Grid Card Overwrite Policy (overwriteExistingGrid=true):</strong> In bulk provisioning workflows targeting preexisting users with assigned Grid cards, configure <code>overwriteExistingGrid=true</code> to prevent <code>bulkidentityguard.add.error.assignedgrid</code> rejection. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Entrust IDaaS Official Docs: Bulk Operations</a></li>`);
-        items.push(`<li><strong>Question & Answer Schema Updates (updateExistingCredentials=true):</strong> For users who have enrolled secret questions, enable <code>updateExistingCredentials=true</code> in the connector configuration to avoid <code>bulkidentityguard.add.error.qa</code> collision. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Entrust IDaaS Official Docs: People & Access</a></li>`);
-        items.push(`<li><strong>Password Synchronization & LDAP Policies (allowPasswordReset=true):</strong> Audit password policies and enable <code>allowPasswordReset=true</code> when bulk user password renewals are requested on the IDaaS tenant. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Entrust IDaaS Official Docs: Authentication & Security</a></li>`);
-        items.push(`<li><strong>Batch Size Optimization & Ingestion Chunking:</strong> We recommend segmenting bulk ingestion files into batches of 50,000 to 100,000 records to optimize ingestion throughput and avoid IDaaS API timeouts. <a href="https://docs.trustedauth.com/developer/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Entrust IDaaS Official Docs: Developer API Reference</a></li>`);
+        items.push(`<li><strong>Grid Card Overwrite Policy (overwriteExistingGrid=true):</strong> In bulk provisioning workflows targeting preexisting users with assigned Grid cards, configure <code>overwriteExistingGrid=true</code> to prevent <code>bulkidentityguard.add.error.assignedgrid</code> rejection. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Bulk Operations</a></li>`);
+        items.push(`<li><strong>Question & Answer Schema Updates (updateExistingCredentials=true):</strong> For users who have enrolled secret questions, enable <code>updateExistingCredentials=true</code> in the connector configuration to avoid <code>bulkidentityguard.add.error.qa</code> collision. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: People & Access</a></li>`);
+        items.push(`<li><strong>Password Synchronization & LDAP Policies (allowPasswordReset=true):</strong> Audit password policies and enable <code>allowPasswordReset=true</code> when bulk user password renewals are requested on the IDaaS tenant. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Authentication & Security</a></li>`);
+        items.push(`<li><strong>Batch Size Optimization & Ingestion Chunking:</strong> We recommend segmenting bulk ingestion files into batches of 50,000 to 100,000 records to optimize ingestion throughput and avoid IDaaS API timeouts. <a href="https://docs.trustedauth.com/developer/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Developer API Reference</a></li>`);
       } else {
-        items.push(`<li><strong>Sobrescritura de Tarjetas Grid (overwriteExistingGrid=true):</strong> En tareas de aprovisionamiento masivo de usuarios preexistentes con tarjeta Grid asignada, configure la directiva <code>overwriteExistingGrid=true</code> para evitar el rechazo <code>bulkidentityguard.add.error.assignedgrid</code>. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Documentación Oficial Entrust IDaaS: Bulk Operations</a></li>`);
-        items.push(`<li><strong>Actualización de Esquema de Preguntas y Respuestas (updateExistingCredentials=true):</strong> Para usuarios que ya poseen preguntas secretas enroladas, habilite <code>updateExistingCredentials=true</code> en la configuración del conector o lote para actualizar las credenciales sin colisión <code>bulkidentityguard.add.error.qa</code>. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Documentación Oficial Entrust IDaaS: People & Access</a></li>`);
-        items.push(`<li><strong>Sincronización de Contraseñas y Políticas LDAP (allowPasswordReset=true):</strong> Verifique las políticas de contraseñas y habilite la directiva <code>allowPasswordReset=true</code> cuando se requiera actualización masiva de contraseñas de usuarios en el tenant de IDaaS. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Documentación Oficial Entrust IDaaS: Authentication & Security</a></li>`);
-        items.push(`<li><strong>Optimización y Fraccionamiento de Lotes de Carga:</strong> Se recomienda segmentar los paquetes masivos de carga en bloques de 50.000 a 100.000 registros para optimizar el rendimiento del motor de ingesta y evitar latencias en la API de IDaaS. <a href="https://docs.trustedauth.com/developer/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">🔗 Documentación Oficial Entrust IDaaS: Developer API Reference</a></li>`);
+        items.push(`<li><strong>Sobrescritura de Tarjetas Grid (overwriteExistingGrid=true):</strong> En tareas de aprovisionamiento masivo de usuarios preexistentes con tarjeta Grid asignada, configure la directiva <code>overwriteExistingGrid=true</code> para evitar el rechazo <code>bulkidentityguard.add.error.assignedgrid</code>. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Bulk Operations</a></li>`);
+        items.push(`<li><strong>Actualización de Esquema de Preguntas y Respuestas (updateExistingCredentials=true):</strong> Para usuarios que ya poseen preguntas secretas enroladas, habilite <code>updateExistingCredentials=true</code> en la configuración del conector o lote para actualizar las credenciales sin colisión <code>bulkidentityguard.add.error.qa</code>. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: People & Access</a></li>`);
+        items.push(`<li><strong>Sincronización de Contraseñas y Políticas LDAP (allowPasswordReset=true):</strong> Verifique las políticas de contraseñas y habilite la directiva <code>allowPasswordReset=true</code> cuando se requiera actualización masiva de contraseñas de usuarios en el tenant de IDaaS. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Authentication & Security</a></li>`);
+        items.push(`<li><strong>Optimización y Fraccionamiento de Lotes de Carga:</strong> Se recomienda segmentar los paquetes masivos de carga en bloques de 50.000 a 100.000 registros para optimizar el rendimiento del motor de ingesta y evitar latencias en la API de IDaaS. <a href="https://docs.trustedauth.com/developer/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Developer API Reference</a></li>`);
       }
     }
 
@@ -5979,7 +6176,7 @@ document.addEventListener('DOMContentLoaded', () => {
       colHeader5 = 'Remediación Oficial Entrust';
 
       const numeric520Re = /^5(?:2\d{4,5}|[013-9]\d{5})$/;
-      const critCodeSetRe = /^(?:5(?:2\d{4,5}|[013-9]\d{5})|ORA-\d{4,5}|JDBC_SQL_EXCEPTION|SQL_EXCEPTION|JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE|THREAD_POOL)|AUD(?:110|125|126|127|150|153|154|2309|4005|6002)|SSH-FAIL|AWS-S3-404-NOKEY|bulkidentityguard\.add\.error\.[A-Za-z0-9_.-]+)$/i;
+      const critCodeSetRe = /^(?:5(?:2\d{4,5}|[013-9]\d{5})|ORA-\d{4,5}|JDBC_SQL_EXCEPTION|SQL_EXCEPTION|JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE|THREAD_POOL)|AUD(?:110|125|126|127|150|153|154|161|2309|4005|5106|6002)|SSH-FAIL|AWS-S3-404-NOKEY|bulkidentityguard\.add\.error\.[A-Za-z0-9_.-]+)$/i;
 
       logs.forEach(l => {
         const cleanMsg = l.raw || l.message || '';
@@ -9614,7 +9811,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
     const latNodeRows = latNodes.slice(0, 8).map((n, i) => `
       <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
-        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-weight:700;">🖥️ ${escapeHtml(n.nodeName || 'Principal')}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-weight:700;">${escapeHtml(n.nodeName || 'Principal')}</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(n.txCount || 0).toLocaleString()}</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(n.avgMs || 0)} ms</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; font-weight:800; color:${Number(n.p95Ms || 0) >= 1500 ? '#dc2626' : '#0369a1'};">${Number(n.p95Ms || 0)} ms</td>
@@ -9632,12 +9829,12 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       </tr>`).join('');
 
     const hourlyCorrPills = latHourly.length > 0
-      ? latHourly.map(h => `<span style="display:inline-block; background:${Number(h.threadPoolWarnings || 0) > 0 ? '#fff7ed' : '#f1f5f9'}; border:1px solid ${Number(h.threadPoolWarnings || 0) > 0 ? '#fdba74' : '#cbd5e1'}; border-radius:4px; padding:2px 6px; font-family:monospace; font-size:9px; margin:2px 3px 0 0;"><strong>${escapeHtml(h.hour)}:</strong> p95=${Number(h.p95Ms || 0)}ms${Number(h.threadPoolWarnings || 0) > 0 ? ` · ☕Pool:${Number(h.threadPoolWarnings).toLocaleString()}` : ''}</span>`).join('')
+      ? latHourly.map(h => `<span style="display:inline-block; background:${Number(h.threadPoolWarnings || 0) > 0 ? '#fff7ed' : '#f1f5f9'}; border:1px solid ${Number(h.threadPoolWarnings || 0) > 0 ? '#fdba74' : '#cbd5e1'}; border-radius:4px; padding:2px 6px; font-family:monospace; font-size:9px; margin:2px 3px 0 0;"><strong>${escapeHtml(h.hour)}:</strong> p95=${Number(h.p95Ms || 0)}ms${Number(h.threadPoolWarnings || 0) > 0 ? ` · Pool:${Number(h.threadPoolWarnings).toLocaleString()}` : ''}</span>`).join('')
       : '<span style="font-size:10px; color:#64748b;">Sin correlación horaria registrada.</span>';
 
     const admHumanRows = (adm.humanAdminActors || []).slice(0, 6).map((a, i) => `
       <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
-        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">👤 ${escapeHtml(maskPiiUser(a.actor || ''))}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">${escapeHtml(maskPiiUser(a.actor || ''))}</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:center; font-family:monospace;">${escapeHtml(a.port || '8444')}</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(a.total || 0).toLocaleString()}</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; font-size:9.5px; font-family:monospace;">${escapeHtml(Object.entries(a.codes || {}).map(([k, v]) => `${k}:${v}`).join(', '))}</td>
@@ -9654,7 +9851,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
     const chIntegRows = (ch.integrators || []).slice(0, 8).map((it, i) => `
       <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'};">
-        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">🔌 ${escapeHtml(maskPiiUser(it.matchedUser || it.account))}</td>
+        <td style="padding:5px 7px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700;">${escapeHtml(maskPiiUser(it.matchedUser || it.account))}</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1;"><strong>${escapeHtml(it.channelName || '')}</strong> <span style="font-size:9px; color:#64748b;">(${escapeHtml(it.segment || '')})</span></td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace;">${Number(it.total || 0).toLocaleString()}</td>
         <td style="padding:5px 7px; border:1px solid #cbd5e1; text-align:right; font-family:monospace; color:${Number(it.errors || 0) > 0 ? '#dc2626' : '#15803d'}; font-weight:700;">${Number(it.errors || 0).toLocaleString()} (${Number(it.errorRate || 0)}%)</td>
@@ -9692,11 +9889,11 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     return `
       <div id="rpt-sec-telemetry" class="rpt-s-tec" style="margin-top:20px; margin-bottom:24px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0284c7; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
-          7B. Telemetría Operativa Avance Enterprise (SLA Latencia p95/p99, Auditoría 8444/8443, Canales &amp; Anomalías SOC)
+          9B. Telemetría Operativa Avance Enterprise (SLA Latencia p95/p99, Auditoría 8444/8443, Canales &amp; Anomalías SOC)
         </h3>
 
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; margin-bottom:14px; page-break-inside:avoid;">
-          <div style="font-weight:800; color:#0369a1; font-size:12px; margin-bottom:8px;">⏱️ A. Latencia Transaccional Real &amp; SLA por Hilo de Ejecución (${Number(latSum.txCount || 0).toLocaleString()} transacciones correlacionadas)</div>
+          <div style="font-weight:800; color:#0369a1; font-size:12px; margin-bottom:8px;">A. Latencia Transaccional Real &amp; SLA por Hilo de Ejecución (${Number(latSum.txCount || 0).toLocaleString()} transacciones correlacionadas)</div>
           <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; margin-bottom:10px;">
             <div style="background:#fff; border:1px solid #e2e8f0; border-radius:4px; padding:6px 8px; text-align:center;"><div style="font-size:9px; color:#64748b; font-weight:700;">PROMEDIO</div><div style="font-family:monospace; font-size:14px; font-weight:900; color:#0f172a;">${Number(latSum.avgMs || 0)} ms</div></div>
             <div style="background:#fff; border:1px solid #e2e8f0; border-radius:4px; padding:6px 8px; text-align:center;"><div style="font-size:9px; color:#64748b; font-weight:700;">PERCENTIL P50</div><div style="font-family:monospace; font-size:14px; font-weight:900; color:#0284c7;">${Number(latSum.p50Ms || 0)} ms</div></div>
@@ -9710,7 +9907,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         </div>
 
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; margin-bottom:14px; page-break-inside:avoid;">
-          <div style="font-weight:800; color:#6d28d9; font-size:12px; margin-bottom:8px;">🔐 B. Separación Consola Administrativa (Puerto 8444) vs API Canales (Puerto 8443)</div>
+          <div style="font-weight:800; color:#6d28d9; font-size:12px; margin-bottom:8px;">B. Separación Consola Administrativa (Puerto 8444) vs API Canales (Puerto 8443)</div>
           <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:10px; font-size:10.5px;">
             <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:4px; padding:6px 8px;"><strong>Logins Humanos (8444):</strong> <span style="font-family:monospace; font-weight:900;">${Number(adm.humanAdminLogins || 0).toLocaleString()}</span></div>
             <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:4px; padding:6px 8px;"><strong>Acciones Consola 8444:</strong> <span style="font-family:monospace; font-weight:900;">${Number(adm.consoleAdminActions || 0).toLocaleString()}</span></div>
@@ -9722,7 +9919,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         </div>
 
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; margin-bottom:14px; page-break-inside:avoid;">
-          <div style="font-weight:800; color:#0f766e; font-size:12px; margin-bottom:8px;">🌐 C. Correlación de Tráfico por Canal Integrador &amp; Segmentos (Catálogo de Canales)</div>
+          <div style="font-weight:800; color:#0f766e; font-size:12px; margin-bottom:8px;">C. Correlación de Tráfico por Canal Integrador &amp; Segmentos (Catálogo de Canales)</div>
           ${chIntegRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#0f766e; color:#fff;"><th style="padding:5px 7px; border:1px solid #0f766e; text-align:left;">Cuenta Integradora</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:left;">Canal / Segmento</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:right;">Transacciones</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:right;">Errores</th></tr></thead><tbody>${chIntegRows}</tbody></table>` : ''}
           ${chSegRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#334155; color:#fff;"><th style="padding:5px 7px; border:1px solid #334155; text-align:left;">Segmento</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Usuarios</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Eventos</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Éxito</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Errores</th></tr></thead><tbody>${chSegRows}</tbody></table>` : ''}
           <div style="background:${Number(unp.totalFailures || 0) > 0 ? '#fffbeb' : '#f0fdf4'}; border:1px solid ${Number(unp.totalFailures || 0) > 0 ? '#fcd34d' : '#86efac'}; border-radius:4px; padding:6px 10px; font-size:10px;">
@@ -9731,14 +9928,14 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         </div>
 
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; page-break-inside:avoid;">
-          <div style="font-weight:800; color:#b91c1c; font-size:12px; margin-bottom:8px;">🚨 D. Detector de Anomalías de Seguridad SOC (Ráfagas Bloqueo 1h &amp; Picos por IP 5m) — Nivel: ${escapeHtml(anomSum.highestSeverity || 'NOMINAL')}</div>
+          <div style="font-weight:800; color:#b91c1c; font-size:12px; margin-bottom:8px;">D. Detector de Anomalías de Seguridad SOC (Ráfagas Bloqueo 1h &amp; Picos por IP 5m) — Nivel: ${escapeHtml(anomSum.highestSeverity || 'NOMINAL')}</div>
           <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:10px; font-size:10.5px;">
             <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:4px; padding:6px 8px;"><strong>Cuentas en Ráfaga (≥3 bloq/1h o Multi-IP):</strong> <span style="font-family:monospace; font-weight:900;">${Number(anomSum.totalBurstUsers || 0).toLocaleString()}</span></div>
             <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:4px; padding:6px 8px;"><strong>Cuentas Multi-IP:</strong> <span style="font-family:monospace; font-weight:900;">${Number(anomSum.multiIpUsers || 0).toLocaleString()}</span></div>
             <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:4px; padding:6px 8px;"><strong>Picos de Rechazo por IP (5m/1m):</strong> <span style="font-family:monospace; font-weight:900;">${Number(anomSum.totalIpSpikes || 0).toLocaleString()}</span></div>
           </div>
           ${burstRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#991b1b; color:#fff;"><th style="padding:5px 7px; border:1px solid #991b1b; text-align:left;">Usuario</th><th style="padding:5px 7px; border:1px solid #991b1b; text-align:center;">Severidad</th><th style="padding:5px 7px; border:1px solid #991b1b; text-align:left;">Patrón Detectado</th><th style="padding:5px 7px; border:1px solid #991b1b; text-align:right;">Max Bloq/1h</th></tr></thead><tbody>${burstRows}</tbody></table>` : ''}
-          ${spikeRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px;"><thead><tr style="background:#b45309; color:#fff;"><th style="padding:5px 7px; border:1px solid #b45309; text-align:left;">IP / Canal</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:left;">Ventana 5m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:right;">Rechazos 5m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:right;">Pico 1m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:center;">Código Top</th></tr></thead><tbody>${spikeRows}</tbody></table>` : (!burstRows ? '<div style="font-size:10px; color:#15803d; font-weight:700;">✅ Sin ráfagas de fuerza bruta (≥3 bloqueos/1h) ni picos anómalos por IP detectados.</div>' : '')}
+          ${spikeRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px;"><thead><tr style="background:#b45309; color:#fff;"><th style="padding:5px 7px; border:1px solid #b45309; text-align:left;">IP / Canal</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:left;">Ventana 5m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:right;">Rechazos 5m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:right;">Pico 1m</th><th style="padding:5px 7px; border:1px solid #b45309; text-align:center;">Código Top</th></tr></thead><tbody>${spikeRows}</tbody></table>` : (!burstRows ? '<div style="font-size:10px; color:#15803d; font-weight:700;">[OK] Sin ráfagas de fuerza bruta (≥3 bloqueos/1h) ni picos anómalos por IP detectados.</div>' : '')}
         </div>
       </div>
     `;
@@ -9758,7 +9955,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       grid.innerHTML = `
         <div class="card" style="padding:14px; border:1px dashed var(--border); color:var(--text-dim); font-size:0.82rem;">
           ⚡ ${state.isServerApi
-            ? 'Calculando telemetría operativa v3.18.0 (latencia p95/p99, puertos 8444/8443, canales integradores y ráfagas SOC)...'
+            ? 'Calculando telemetría operativa v3.18.1 (latencia p95/p99, puertos 8444/8443, canales integradores y ráfagas SOC)...'
             : 'Modo local RAM activo: cargue logs con el backend SQLite para habilitar métricas de latencia p95/p99, auditoría puerto 8444/8443, canales integradores y detector de ráfagas 5m.'}
         </div>`;
       return;
@@ -14064,8 +14261,9 @@ ${zohoSealHex}`;
         const bDiag = getBilingualDiagnostic(rawDiag, tc.code, rawDiag.category, isEn);
         const isStrictTomcat = /^(?:JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE))$/i.test(tc.code);
         const isNumericOrOra = /^5(?:2\d{4,5}|[013-9]\d{5})$|^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(tc.code);
-        const isCritRow = tc.failCount > 0 || isNumericOrOra || isStrictTomcat;
-        const isWarnRow = !isCritRow && (/^(?:TOMCAT_WARN|TOMCAT_THREAD_POOL|AUD151|AUD155|AUD160|AUD161|AUD5106|AUD6001)$/i.test(tc.code) || rawDiag.severity === 'WARN');
+        const isCritAud = /^AUD(?:110|125|126|127|150|153|154|161|2309|4005|5106|6002)$/i.test(tc.code);
+        const isCritRow = tc.failCount > 0 || isNumericOrOra || isStrictTomcat || isCritAud;
+        const isWarnRow = !isCritRow && (/^(?:TOMCAT_WARN|TOMCAT_THREAD_POOL|AUD151|AUD155|AUD160|AUD5105|AUD6001)$/i.test(tc.code) || rawDiag.severity === 'WARN');
         const sevLabel = isCritRow ? 'ERROR' : (isWarnRow ? 'WARN' : 'INFO');
         const sevStyle = isCritRow ? 'CellDataCrit' : 'CellDataCenter';
         const occLabel = isEn

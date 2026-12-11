@@ -365,7 +365,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
     },
 
     _isLockCode(code) {
-      return /5205079|5205080|5201053|5202002|5202014|AUD007|AUD6002/i.test(String(code || ''));
+      return /5205079|5201053|5202002|5202014|AUD007|AUD6002/i.test(String(code || ''));
     },
 
     buildUserStats(forceRebuild = false) {
@@ -1678,27 +1678,42 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
       const totalErrs = logs.filter(l => l.level === 'ERROR' || l.level === 'CRITICAL' || l.level === 'WARN').length;
 
       const tcCount = (re) => logs.filter(l => re.test(`${l.entrustCode || ''} ${l.message || ''}`)).length;
+      const tcFailCount = (re) => logs.filter(l => (l.level === 'ERROR' || l.level === 'CRITICAL' || String(l.outcome || '').toUpperCase().includes('FAIL')) && re.test(`${l.entrustCode || ''} ${l.message || ''}`)).length;
       const tcOom = tcCount(/\bJVM_OOM\b|OutOfMemoryError|Java heap space/i);
+      const tcOomF = tcFailCount(/\bJVM_OOM\b|OutOfMemoryError|Java heap space/i);
       const tcSsl = tcCount(/\bTOMCAT_SSL_TLS\b|SSLHandshakeException|PKIX path building failed/i);
+      const tcSslF = tcFailCount(/\bTOMCAT_SSL_TLS\b|SSLHandshakeException|PKIX path building failed/i);
       const tcLdap = tcCount(/\bTOMCAT_LDAP_ERROR\b|LDAPException|javax\.naming\.CommunicationException/i);
+      const tcLdapF = tcFailCount(/\bTOMCAT_LDAP_ERROR\b|LDAPException|javax\.naming\.CommunicationException/i);
       const tcDeploy = tcCount(/\bTOMCAT_DEPLOY_ERROR\b|LifecycleException|Error listenerStart/i);
+      const tcDeployF = tcFailCount(/\bTOMCAT_DEPLOY_ERROR\b|LifecycleException|Error listenerStart/i);
       const tcNet = tcCount(/\bTOMCAT_NETWORK_ERROR\b|BindException|ConnectException|SocketTimeoutException/i);
+      const tcNetF = tcFailCount(/\bTOMCAT_NETWORK_ERROR\b|BindException|ConnectException|SocketTimeoutException/i);
       const tcPool = tcCount(/\bTOMCAT_THREAD_POOL\b|StuckThreadDetectionValve|RejectedExecutionException/i);
+      const tcPoolF = tcFailCount(/\bTOMCAT_THREAD_POOL\b|StuckThreadDetectionValve|RejectedExecutionException/i);
       const tcAbort = tcCount(/\bTOMCAT_CLIENT_ABORT\b|ClientAbortException|Broken pipe/i);
-      const tcTotalErrs = logs.filter(l => /^(?:JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|DEPLOY_ERROR|NETWORK_ERROR|JAVA_EXCEPTION|SEVERE))$/.test(l.entrustCode || '')).length;
+      const tcTotalErrs = logs.filter(l => {
+        const c = String(l.entrustCode || '');
+        const isCritLv = l.level === 'ERROR' || l.level === 'CRITICAL' || String(l.outcome || '').toUpperCase().includes('FAIL');
+        return /^(?:JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|DEPLOY_ERROR|NETWORK_ERROR|JAVA_EXCEPTION|SEVERE))$/.test(c)
+          || (/^TOMCAT_THREAD_POOL$/i.test(c) && isCritLv);
+      }).length;
+      const audCritErrs = codeMatrix
+        .filter(c => c.kind === 'AUDIT_AUD')
+        .reduce((a, b) => a + (Number(b.failCount || 0) > 0 ? Number(b.failCount || 0) : (/^(?:AUD110|AUD125|AUD126|AUD127|AUD150|AUD153|AUD154|AUD161|AUD2309|AUD4005|AUD5106|AUD6002)$/i.test(b.code) ? Number(b.totalInteractions || 0) : 0)), 0);
       const tomcatHealth = {
-        status: (tcOom + tcSsl + tcDeploy + tcNet + tcLdap) > 0 ? 'CRITICAL' : (tcTotalErrs > 0 ? 'WARNING' : 'HEALTHY'),
+        status: (tcOomF + tcSslF + tcDeployF + tcNetF + tcLdapF + tcPoolF) > 0 ? 'CRITICAL' : (tcTotalErrs > 0 ? 'WARNING' : 'HEALTHY'),
         totalTomcatIncidents: logs.filter(l => /^(?:TOMCAT_|JVM_)/.test(l.entrustCode || '')).length,
-        totalTomcatErrors: tcTotalErrs,
+        totalTomcatErrors: Math.max(tcTotalErrs, tomcatJvmErrs),
         clientAbortsIgnored: tcAbort,
         indicators: [
-          { code: 'JVM_OOM (Heap / Metaspace / GC)', count: tcOom, severity: tcOom > 0 ? 'CRÍTICO' : 'OK' },
-          { code: 'TOMCAT_SSL_TLS (Keystore / PKIX / Handshake)', count: tcSsl, severity: tcSsl > 0 ? 'CRÍTICO' : 'OK' },
-          { code: 'TOMCAT_LDAP_ERROR (Directorio JNDI / LDAPS)', count: tcLdap, severity: tcLdap > 0 ? 'ALTO' : 'OK' },
-          { code: 'TOMCAT_DEPLOY_ERROR (Lifecycle / listenerStart / JARs)', count: tcDeploy, severity: tcDeploy > 0 ? 'CRÍTICO' : 'OK' },
-          { code: 'TOMCAT_NETWORK_ERROR (Bind / SocketTimeout / Connect)', count: tcNet, severity: tcNet > 0 ? 'ALTO' : 'OK' },
-          { code: 'TOMCAT_THREAD_POOL (StuckThread / maxThreads)', count: tcPool, severity: tcPool > 0 ? 'ADVERTENCIA' : 'OK' },
-          { code: 'TOMCAT_CLIENT_ABORT (Cierre cliente HTTP, no error servidor)', count: tcAbort, severity: 'INFO' }
+          { code: 'JVM_OOM (Heap / Metaspace / GC)', count: tcOom, failCount: tcOomF, severity: tcOomF > 0 ? 'CRÍTICO' : 'OK' },
+          { code: 'TOMCAT_SSL_TLS (Keystore / PKIX / Handshake)', count: tcSsl, failCount: tcSslF, severity: tcSslF > 0 ? 'CRÍTICO' : 'OK' },
+          { code: 'TOMCAT_LDAP_ERROR (Directorio JNDI / LDAPS)', count: tcLdap, failCount: tcLdapF, severity: tcLdapF > 0 ? 'ALTO' : 'OK' },
+          { code: 'TOMCAT_DEPLOY_ERROR (Lifecycle / listenerStart / JARs)', count: tcDeploy, failCount: tcDeployF, severity: tcDeployF > 0 ? 'CRÍTICO' : 'OK' },
+          { code: 'TOMCAT_NETWORK_ERROR (Bind / SocketTimeout / Connect)', count: tcNet, failCount: tcNetF, severity: tcNetF > 0 ? 'ALTO' : 'OK' },
+          { code: 'TOMCAT_THREAD_POOL (StuckThread / maxThreads)', count: tcPool, failCount: tcPoolF, severity: tcPoolF > 0 ? 'CRÍTICO' : (tcPool > 0 ? 'ADVERTENCIA' : 'OK') },
+          { code: 'TOMCAT_CLIENT_ABORT (Cierre cliente HTTP, no error servidor)', count: tcAbort, failCount: 0, severity: 'INFO' }
         ],
         evidenceSamples: []
       };
@@ -1712,14 +1727,15 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           : (totalDbInc > Math.max(migErrs, err520, audWarns) && totalDbInc > 0
             ? 'INFRAESTRUCTURA / BASE DE DATOS (Oracle / JDBC)'
             : (migErrs > 0 && migErrs >= err520 ? 'COLISIÓN DE MIGRACIÓN / APROVISIONAMIENTO (IDaaS / BulkIG)' : 'AUTENTICACIÓN, RETOS Y SEGURIDAD ENTRUST IDENTITYGUARD ONPREMISE [AUD / 520xxx]')),
-        executiveVerdict: `Análisis pericial Entrust IdentityGuard OnPremise sobre ${((typeof window.getConsolidatedMetricsGlobal === 'function' ? window.getConsolidatedMetricsGlobal().totalLogs : 0) || window.appState?.globalStreamMetrics?.totalLogs || logs.length).toLocaleString()} registros y ${allUsers.length.toLocaleString()} usuarios nominales validados (0 usuarios ficticios). Alertas de Auditoría [AUD6001/AUD6002]: ${audWarns}. Errores 520xxx: ${err520}. Incidentes de Base de Datos: ${totalDbInc}. Incidentes Tomcat/JVM: ${tomcatJvmErrs}.`,
+        executiveVerdict: `Análisis pericial Entrust IdentityGuard OnPremise sobre ${((typeof window.getConsolidatedMetricsGlobal === 'function' ? window.getConsolidatedMetricsGlobal().totalLogs : 0) || window.appState?.globalStreamMetrics?.totalLogs || logs.length).toLocaleString()} registros y ${allUsers.length.toLocaleString()} usuarios nominales validados (0 usuarios ficticios). Alertas de Auditoría Críticas [AUD]: ${audCritErrs}. Errores 520xxx: ${err520}. Incidentes de Base de Datos: ${totalDbInc}. Incidentes Tomcat/JVM: ${Math.max(tcTotalErrs, tomcatJvmErrs)}.`,
         breakdown: {
           databaseIncidents: totalDbInc,
-          tomcatJvmErrors: tomcatJvmErrs,
+          tomcatJvmErrors: Math.max(tcTotalErrs, tomcatJvmErrs),
+          auditCriticalErrors: audCritErrs,
           migrationCollisions: migErrs,
           auditAlertsCount: audWarns,
           authentication520Errors: err520,
-          otherSystemErrors: Math.max(0, totalErrs - (totalDbInc + tomcatJvmErrs + migErrs + err520))
+          otherSystemErrors: Math.max(0, totalErrs - (totalDbInc + Math.max(tcTotalErrs, tomcatJvmErrs) + audCritErrs + migErrs + err520))
         },
         officialPortals: [
           { name: 'Entrust TrustedCare Portal (Knowledge Base & Support Cases)', url: 'https://trustedcare.entrust.com', description: 'Portal oficial de soporte técnico Entrust, boletines de seguridad, parches de IdentityGuard OnPremise y resolución de códigos ORA / 520xxx / AUD.' },

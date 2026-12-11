@@ -36,8 +36,8 @@ UPLOADS_DIR = os.path.join(DATA_DIR, 'uploads')
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
-SERVER_CODE_VERSION = 'v3.18.0'
-STATS_SCHEMA_VERSION = 'v3.18.0'
+SERVER_CODE_VERSION = 'v3.18.1'
+STATS_SCHEMA_VERSION = 'v3.18.1'
 STATS_MIGRATION_LOCK = threading.Lock()
 INDEXING_LOCK = threading.Lock()
 UPLOAD_JOBS_LOCK = threading.Lock()
@@ -394,7 +394,13 @@ def _build_pdf_sidecar_and_index(full_path, fname, rel_subpath=None, doc_version
         try:
             with open(read_sc_path, 'r', encoding='utf-8') as f:
                 cached_sc = json.load(f)
-            if isinstance(cached_sc, dict) and cached_sc.get('fileSize') == fsize and cached_sc.get('fileMtime') == fmtime and isinstance(cached_sc.get('pages'), list):
+            if (
+                isinstance(cached_sc, dict)
+                and cached_sc.get('extractorVersion') == 3
+                and cached_sc.get('fileSize') == fsize
+                and cached_sc.get('fileMtime') == fmtime
+                and isinstance(cached_sc.get('pages'), list)
+            ):
                 sidecar = cached_sc
         except Exception:
             sidecar = None
@@ -402,6 +408,7 @@ def _build_pdf_sidecar_and_index(full_path, fname, rel_subpath=None, doc_version
     if sidecar is None:
         if pdf_extractor is None:
             sidecar = {
+                'extractorVersion': 3,
                 'filename': fname,
                 'relSubpath': rel_subpath,
                 'path': rel_path,
@@ -425,6 +432,7 @@ def _build_pdf_sidecar_and_index(full_path, fname, rel_subpath=None, doc_version
                 if isinstance(c_val, dict):
                     c_val['docVersion'] = doc_version
             sidecar = {
+                'extractorVersion': 3,
                 'filename': fname,
                 'relSubpath': rel_subpath,
                 'path': rel_path,
@@ -519,7 +527,7 @@ def _build_text_doc_sidecar_and_index(full_path, fname, rel_subpath=None, doc_ve
                 cached_sc = json.load(f)
             if (
                 isinstance(cached_sc, dict)
-                and cached_sc.get('extractorVersion') == 2
+                and cached_sc.get('extractorVersion') == 3
                 and cached_sc.get('fileSize') == fsize
                 and cached_sc.get('fileMtime') == fmtime
                 and isinstance(cached_sc.get('pages'), list)
@@ -561,7 +569,7 @@ def _build_text_doc_sidecar_and_index(full_path, fname, rel_subpath=None, doc_ve
                 c_val['docVersion'] = doc_version
 
         sidecar = {
-            'extractorVersion': 2,
+            'extractorVersion': 3,
             'isPdf': False,
             'filename': fname,
             'relSubpath': rel_subpath,
@@ -659,7 +667,7 @@ def _scan_custom_manuals_and_rebuild_codes():
                     consolidated_codes[code_k] = enriched
 
     codes_payload = {
-        'extractorVersion': 2,
+        'extractorVersion': 3,
         'updatedAt': datetime.datetime.utcnow().isoformat() + 'Z',
         'totalCodes': len(consolidated_codes),
         'totalEntries': len(version_entries_list),
@@ -1286,8 +1294,8 @@ _JAVA_STACK_PATTERNS = (
     ),
 )
 
-_AUD_FAIL_SET = {'AUD110', 'AUD125', 'AUD126', 'AUD127', 'AUD150', 'AUD153', 'AUD2309', 'AUD4005', 'AUD6002'}
-_AUD_WARN_SET = {'AUD151', 'AUD154', 'AUD155', 'AUD6001'}
+_AUD_FAIL_SET = {'AUD110', 'AUD125', 'AUD126', 'AUD127', 'AUD150', 'AUD153', 'AUD161', 'AUD2309', 'AUD4005', 'AUD5106', 'AUD6002'}
+_AUD_WARN_SET = {'AUD151', 'AUD154', 'AUD155', 'AUD160', 'AUD5105', 'AUD6001'}
 
 def is_tomcat_startup_banner(text):
     return bool(text and _TOMCAT_BANNER_RE.search(text))
@@ -1741,7 +1749,7 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
 
         if c520 or ora or (aud and aud.group(1).upper() in _ENTRUST_BRACKET_FAIL_AUDS):
             outcome = 'FAIL'
-        elif aud and aud.group(1).upper() in ('AUD6001', 'AUD2309', 'AUD155', 'AUD151') and outcome != 'FAIL':
+        elif aud and aud.group(1).upper() in _AUD_WARN_SET and outcome != 'FAIL':
             outcome = 'WARN'
 
         if c520:
@@ -1964,7 +1972,7 @@ def compute_exact_sqlite_distinct_counts(cur):
     return unique_users, unique_codes, unique_ips
 
 
-_LOCK_CODE_RE = re.compile(r'5205079|5205080|5201053|5202002|5202014|AUD007|AUD6002', re.IGNORECASE)
+_LOCK_CODE_RE = re.compile(r'5205079|5201053|5202002|5202014|AUD007|AUD6002', re.IGNORECASE)
 
 
 def _compute_lock_recovery_state(has_lock_code, success_count, last_lock_line=0, last_success_line=0, last_lock_time='', last_success_time=''):
@@ -2213,19 +2221,19 @@ _SQL_ERR_PREDICATE = (
     "OR event_type GLOB '5[0-9][0-9][0-9][0-9][0-9]*' "
     "OR UPPER(event_type) LIKE 'ORA-%' "
     "OR UPPER(event_type) IN ("
-    "'AUD110','AUD125','AUD126','AUD127','AUD150','AUD153','AUD154','AUD2309','AUD4005','AUD6002',"
+    "'AUD110','AUD125','AUD126','AUD127','AUD150','AUD153','AUD154','AUD161','AUD2309','AUD4005','AUD5106','AUD6002',"
     "'JDBC_SQL_EXCEPTION','SQL_EXCEPTION','JVM_OOM','TOMCAT_SSL_TLS','TOMCAT_LDAP_ERROR',"
     "'TOMCAT_NETWORK_ERROR','TOMCAT_DEPLOY_ERROR','TOMCAT_JAVA_EXCEPTION','TOMCAT_SEVERE','SSH-FAIL'))"
 )
 _SQL_WARN_PREDICATE = (
     "(UPPER(event_outcome) LIKE '%WARN%' "
-    "OR UPPER(event_type) IN ('AUD6001','AUD155','AUD151','TOMCAT_WARN','TOMCAT_THREAD_POOL'))"
+    "OR UPPER(event_type) IN ('AUD6001','AUD155','AUD151','AUD160','AUD5105','TOMCAT_WARN','TOMCAT_THREAD_POOL'))"
 )
 _SQL_CRIT_PREDICATE = (
     "(UPPER(event_outcome) LIKE '%CRIT%' OR UPPER(event_outcome) LIKE '%FATAL%' OR UPPER(event_outcome) LIKE '%SEVERE%' "
     "OR UPPER(event_type) LIKE 'ORA-%' "
     "OR UPPER(event_type) IN ('JVM_OOM','TOMCAT_SEVERE','TOMCAT_SSL_TLS','JDBC_SQL_EXCEPTION',"
-    "'5205079','5205080','5201053','5203016','5202002','AUD007','AUD6002') "
+    "'5205079','5201053','5203016','5202002','AUD007','AUD161','AUD5106','AUD6002') "
     "OR event_type GLOB '5[0-9][0-9][0-9][0-9][0-9]*')"
 )
 _TYPE_CATEGORY_SQL = {
@@ -2261,7 +2269,7 @@ def _classify_log_row_meta(etype, outcome_str):
     )
     is_warn = (not is_err) and (
         'WARN' in out_u
-        or etype_u in ('AUD6001', 'AUD2309', 'AUD155', 'AUD151', 'TOMCAT_WARN', 'TOMCAT_THREAD_POOL')
+        or etype_u in ('AUD6001', 'AUD2309', 'AUD155', 'AUD151', 'AUD160', 'AUD5105', 'TOMCAT_WARN', 'TOMCAT_THREAD_POOL')
     )
     level = 'ERROR' if is_err else ('WARN' if is_warn else 'INFO')
     if etype_u.startswith('AUD'):
@@ -2406,11 +2414,28 @@ def _ensure_loaded_file_ranges(cur, loaded_files, fill_dates=False):
 
 
 def _migrate_legacy_sqlite_rows(cur):
-    """Repairs legacy TOMCAT_WARN FAIL rows and false-positive 520xxxx rows (e.g. Cédulas/Refs) in SQLite."""
+    """Repairs legacy TOMCAT_WARN FAIL rows, AUD critical outcomes, and false-positive 520xxxx rows in SQLite."""
     repaired_count = 0
     cur.execute(
         "UPDATE logs SET event_outcome = 'WARN' "
         "WHERE event_type = 'TOMCAT_WARN' AND UPPER(event_outcome) IN ('FAIL', 'FAILURE', 'ERROR')"
+    )
+    if cur.rowcount and cur.rowcount > 0:
+        repaired_count += int(cur.rowcount)
+
+    cur.execute(
+        "UPDATE logs SET event_outcome = 'FAIL' "
+        "WHERE UPPER(event_type) IN ('AUD110','AUD125','AUD126','AUD127','AUD150','AUD153','AUD154','AUD161','AUD2309','AUD4005','AUD5106','AUD6002') "
+        "AND NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%')"
+    )
+    if cur.rowcount and cur.rowcount > 0:
+        repaired_count += int(cur.rowcount)
+
+    cur.execute(
+        "UPDATE logs SET event_outcome = 'WARN' "
+        "WHERE UPPER(event_type) IN ('AUD160','AUD5105') "
+        "AND UPPER(event_outcome) NOT LIKE '%WARN%' "
+        "AND NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%')"
     )
     if cur.rowcount and cur.rowcount > 0:
         repaired_count += int(cur.rowcount)
@@ -2526,9 +2551,41 @@ def _reconcile_orphan_rows(cur, loaded_files, client_name='Entrust Client'):
     return changed
 
 
+def _refresh_loaded_files_counts(cur, loaded_files):
+    """Synchronizes exact count, realErrors, and realWarnings for every file in loaded_files from SQLite."""
+    if not isinstance(loaded_files, list) or not loaded_files:
+        return False
+    changed = False
+    for f in loaded_files:
+        if not isinstance(f, dict):
+            continue
+        sl = int(f.get('startLine') or 0)
+        el = int(f.get('endLine') or 0)
+        if sl > 0 and el >= sl:
+            cur.execute(
+                "SELECT "
+                "COUNT(1), "
+                "COALESCE(SUM(CASE WHEN UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%' THEN 1 ELSE 0 END), 0), "
+                "COALESCE(SUM(CASE WHEN NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') "
+                "AND (UPPER(event_outcome) LIKE '%WARN%' OR UPPER(event_type) LIKE 'AUD%') THEN 1 ELSE 0 END), 0) "
+                "FROM logs WHERE line_num BETWEEN ? AND ?",
+                (sl, el),
+            )
+            f_cnt, err_c, warn_c = [int(x or 0) for x in (cur.fetchone() or (0, 0, 0))]
+            if f.get('count') != f_cnt or f.get('realErrors') != err_c or f.get('realWarnings') != warn_c:
+                changed = True
+            f['count'] = f_cnt
+            f['realErrors'] = err_c
+            f['realWarnings'] = warn_c
+            if 'errorCount' in f:
+                f['errorCount'] = err_c
+    return changed
+
+
 def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
     """Recomputes 100% exact cached statistics across all surviving SQLite rows."""
     _reconcile_orphan_rows(cur, loaded_files, client_name=client_name)
+    _refresh_loaded_files_counts(cur, loaded_files)
 
     cur.execute(
         "SELECT "
@@ -3218,7 +3275,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 }
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
             conn.commit()
             conn.close()
             conn = None
@@ -3245,7 +3302,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 try:
                     cur = conn.cursor()
                     cur.execute('DELETE FROM logs WHERE line_num >= ?', (file_start_line,))
-                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
+                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
                     conn.commit()
                 except Exception as rb_err:
                     print(f"Error en rollback parcial de {actual_display_name}: {rb_err}")
@@ -4215,6 +4272,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     fsize, fmtime = len(raw_bytes), int(time.time())
 
                 sidecar = {
+                    'extractorVersion': 3,
                     'filename': safe_name,
                     'relSubpath': rel_subpath,
                     'path': rel_path,
@@ -4338,7 +4396,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                             cached = json.load(f) or {}
                         if (
                             isinstance(cached, dict)
-                            and cached.get('extractorVersion') == 2
+                            and cached.get('extractorVersion') == 3
                             and cached.get('fileSize') == fsize
                             and cached.get('fileMtime') == fmtime
                         ):
@@ -4532,7 +4590,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             try:
                 with open(codes_path, 'r', encoding='utf-8') as f:
                     parsed = json.load(f) or {}
-                if isinstance(parsed, dict) and 'codesByVersion' in parsed and int(parsed.get('extractorVersion') or 0) >= 2:
+                if isinstance(parsed, dict) and 'codesByVersion' in parsed and int(parsed.get('extractorVersion') or 0) >= 3:
                     data = parsed
             except Exception:
                 data = None
@@ -4758,7 +4816,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'full-audit-317',
                 'hardened-520-3171',
                 'resilient-upload-3172',
-                'forensics-telemetry-3180'
+                'forensics-telemetry-3180',
+                'audit-parity-3181'
             ],
             'serverUptimeSeconds': round(time.time() - SERVER_START_TIME, 1) if 'SERVER_START_TIME' in globals() else 0,
             'pythonVersion': sys.version.split()[0],
@@ -5258,30 +5317,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 _ensure_extended_schema(cur)
                                 loaded_files = list(fresh_cached.get('loadedFiles') or [])
                                 _ensure_loaded_file_ranges(cur, loaded_files, fill_dates=True)
-                                repaired = _migrate_legacy_sqlite_rows(cur)
-                                if repaired > 0 and loaded_files:
-                                    for f in loaded_files:
-                                        if not isinstance(f, dict):
-                                            continue
-                                        sl = int(f.get('startLine') or 0)
-                                        el = int(f.get('endLine') or 0)
-                                        if sl > 0 and el >= sl:
-                                            cur.execute(
-                                                "SELECT COUNT(1) FROM logs WHERE line_num BETWEEN ? AND ? "
-                                                "AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%')",
-                                                (sl, el),
-                                            )
-                                            err_c = int((cur.fetchone() or [0])[0] or 0)
-                                            f['realErrors'] = err_c
-                                            if 'errorCount' in f:
-                                                f['errorCount'] = err_c
-                                            cur.execute(
-                                                "SELECT COUNT(1) FROM logs WHERE line_num BETWEEN ? AND ? "
-                                                "AND NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') "
-                                                "AND (UPPER(event_outcome) LIKE '%WARN%' OR UPPER(event_type) LIKE 'AUD%')",
-                                                (sl, el),
-                                            )
-                                            f['realWarnings'] = int((cur.fetchone() or [0])[0] or 0)
+                                _migrate_legacy_sqlite_rows(cur)
+                                _refresh_loaded_files_counts(cur, loaded_files)
                                 recompute_stats = recompute_sqlite_stats_obj(
                                     cur, db, fresh_cached.get('client') or client_display, loaded_files
                                 )
@@ -5293,7 +5330,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                                 cur.execute(
                                     "DELETE FROM server_stats WHERE key IN "
-                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')"
+                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')"
                                 )
                                 conn.commit()
                             else:
@@ -5517,7 +5554,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             client_display = stats_cached.get('client') or client_param or 'Entrust Client'
             stats_obj = recompute_sqlite_stats_obj(cur, db, client_display, remaining)
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
             conn.commit()
             conn.close()
 
@@ -6180,7 +6217,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'INSERT OR REPLACE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
                     (acct_key, ch_name, segment, m_type, notes),
                 )
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
             conn.commit()
             cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
             rows = [
@@ -6224,7 +6261,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             if not refresh:
-                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v8'")
+                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v9'")
                 cached_row = cur.fetchone()
                 if cached_row and cached_row[0]:
                     cached_payload = json.loads(cached_row[0])
@@ -6746,23 +6783,33 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     SUM(CASE WHEN event_type = 'TOMCAT_JAVA_EXCEPTION' THEN 1 ELSE 0 END) as java_exc,
                     SUM(CASE WHEN event_type = 'TOMCAT_SEVERE' THEN 1 ELSE 0 END) as tomcat_severe,
                     SUM(CASE WHEN event_type = 'TOMCAT_WARN' THEN 1 ELSE 0 END) as tomcat_warn,
-                    SUM(CASE WHEN event_type = 'TOMCAT_LIFECYCLE' THEN 1 ELSE 0 END) as tomcat_lifecycle
+                    SUM(CASE WHEN event_type = 'TOMCAT_LIFECYCLE' THEN 1 ELSE 0 END) as tomcat_lifecycle,
+                    SUM(CASE WHEN event_type = 'JVM_OOM' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as jvm_oom_f,
+                    SUM(CASE WHEN event_type = 'TOMCAT_SSL_TLS' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as ssl_tls_f,
+                    SUM(CASE WHEN event_type = 'TOMCAT_LDAP_ERROR' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as ldap_err_f,
+                    SUM(CASE WHEN event_type = 'TOMCAT_DEPLOY_ERROR' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as deploy_err_f,
+                    SUM(CASE WHEN event_type = 'TOMCAT_NETWORK_ERROR' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as net_err_f,
+                    SUM(CASE WHEN event_type = 'TOMCAT_THREAD_POOL' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as thread_pool_f,
+                    SUM(CASE WHEN event_type = 'TOMCAT_JAVA_EXCEPTION' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as java_exc_f,
+                    SUM(CASE WHEN event_type = 'TOMCAT_SEVERE' AND (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') THEN 1 ELSE 0 END) as tomcat_severe_f
                 FROM logs
             ''')
-            tc_row = cur.fetchone() or (0,) * 11
+            tc_row = cur.fetchone() or (0,) * 19
             (
                 tc_oom, tc_ssl, tc_ldap, tc_deploy, tc_net,
-                tc_pool, tc_abort, tc_java, tc_severe, tc_warn, tc_lifecycle
+                tc_pool, tc_abort, tc_java, tc_severe, tc_warn, tc_lifecycle,
+                sql_oom_f, sql_ssl_f, sql_ldap_f, sql_deploy_f, sql_net_f,
+                sql_pool_f, sql_java_f, sql_severe_f,
             ) = [int(x or 0) for x in tc_row]
             cm_fail_map = {c['code']: int(c.get('failCount', 0) or 0) for c in code_matrix}
-            tc_oom_f = cm_fail_map.get('JVM_OOM', 0)
-            tc_ssl_f = cm_fail_map.get('TOMCAT_SSL_TLS', 0)
-            tc_ldap_f = cm_fail_map.get('TOMCAT_LDAP_ERROR', 0)
-            tc_deploy_f = cm_fail_map.get('TOMCAT_DEPLOY_ERROR', 0)
-            tc_net_f = cm_fail_map.get('TOMCAT_NETWORK_ERROR', 0)
-            tc_pool_f = cm_fail_map.get('TOMCAT_THREAD_POOL', 0)
-            tc_java_f = cm_fail_map.get('TOMCAT_JAVA_EXCEPTION', 0)
-            tc_severe_f = cm_fail_map.get('TOMCAT_SEVERE', 0)
+            tc_oom_f = max(sql_oom_f, cm_fail_map.get('JVM_OOM', 0))
+            tc_ssl_f = max(sql_ssl_f, cm_fail_map.get('TOMCAT_SSL_TLS', 0))
+            tc_ldap_f = max(sql_ldap_f, cm_fail_map.get('TOMCAT_LDAP_ERROR', 0))
+            tc_deploy_f = max(sql_deploy_f, cm_fail_map.get('TOMCAT_DEPLOY_ERROR', 0))
+            tc_net_f = max(sql_net_f, cm_fail_map.get('TOMCAT_NETWORK_ERROR', 0))
+            tc_pool_f = max(sql_pool_f, cm_fail_map.get('TOMCAT_THREAD_POOL', 0))
+            tc_java_f = max(sql_java_f, cm_fail_map.get('TOMCAT_JAVA_EXCEPTION', 0))
+            tc_severe_f = max(sql_severe_f, cm_fail_map.get('TOMCAT_SEVERE', 0))
             total_tomcat_errors = (
                 tc_oom_f + tc_ssl_f + tc_ldap_f + tc_deploy_f
                 + tc_net_f + tc_pool_f + tc_java_f + tc_severe_f
@@ -7008,7 +7055,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
 
             try:
-                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v8', json.dumps(result_payload, ensure_ascii=False)))
+                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v9', json.dumps(result_payload, ensure_ascii=False)))
                 conn.commit()
             except Exception:
                 pass

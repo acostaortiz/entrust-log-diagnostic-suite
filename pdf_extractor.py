@@ -974,6 +974,45 @@ _TABLE_CELL_CODE_RE = re.compile(r'^[\[\(\s]*(5\d{5,7}|AUD\d{2,5}|ORA-\d{4,5})(?
 _TABLE_HEX_DEC_CODE_RE = re.compile(
     r'(?:0x[0-9a-fA-F]+\s*[\(\[]\s*(5\d{5,7})\s*[\)\]]|\b(5\d{5,7})\s*[\(\[]\s*0x[0-9a-fA-F]+\s*[\)\]])'
 )
+_OTHER_CODE_BOUNDARY_RE = re.compile(r'(?:0x[0-9a-fA-F]+\s*[\(\[]\s*)?\b(5\d{5,7}|AUD\d{2,5}|ORA-\d{4,5})\b', re.IGNORECASE)
+_INLINE_HEX_RE_PAGE = re.compile(r'\(?\b0x[0-9a-fA-F]+\b\)?', re.IGNORECASE)
+
+
+def _line_defines_other_code(line_text, own_code):
+    """Return True if line_text starts with or defines a different Entrust/AUD/ORA error code."""
+    s = str(line_text or '').strip()
+    if not s:
+        return False
+    own_u = str(own_code or '').strip().upper()
+    m_cell = _TABLE_CELL_CODE_RE.match(s)
+    if m_cell and m_cell.group(1).upper() != own_u:
+        return True
+    m_hex = _TABLE_HEX_DEC_CODE_RE.search(s)
+    if m_hex:
+        dec = (m_hex.group(1) or m_hex.group(2) or '').upper()
+        if dec and dec != own_u:
+            return True
+    m_head = re.match(r'^[\[\(\s]*(5\d{5,7}|AUD\d{2,5}|ORA-\d{4,5})(?:[\]\)\s:\-–—|]|$)', s, re.IGNORECASE)
+    if m_head and m_head.group(1).upper() != own_u:
+        return True
+    return False
+
+
+def _starts_with_other_code(text_val, own_code):
+    """Return True if a title or description fragment starts with another Entrust/AUD/ORA code."""
+    s = str(text_val or '').strip()
+    if not s:
+        return False
+    own_u = str(own_code or '').strip().upper()
+    m = _TABLE_CELL_CODE_RE.match(s)
+    if m and m.group(1).upper() != own_u:
+        return True
+    m_hex = _TABLE_HEX_DEC_CODE_RE.match(s)
+    if m_hex:
+        dec = (m_hex.group(1) or m_hex.group(2) or '').upper()
+        if dec and dec != own_u:
+            return True
+    return False
 
 
 def _classify_code_meta(code_upper, excerpt):
@@ -1038,25 +1077,57 @@ def extract_entrust_codes_from_pages(pages, filename, rel_path, source_type='PDF
                 if prev and prev['_score'] >= score:
                     continue
 
-                # Clean title from the matched line verbatim
-                clean_title = re.sub(
+                # Isolate segment on this line belonging to code_upper (stop before any different code)
+                line_seg = line
+                for om in _OTHER_CODE_BOUNDARY_RE.finditer(line):
+                    if om.start() > m.end() and om.group(1).upper() != code_upper:
+                        line_seg = line[:om.start()].strip()
+                        break
+
+                # Clean title from the matched line segment verbatim
+                raw_tail = re.sub(
                     r'^[\[\(\s]*' + re.escape(code_upper) + r'[\]\)\s:\-–—|]*',
                     '',
-                    line,
+                    line_seg,
                     flags=re.IGNORECASE
                 ).strip()
-                if not clean_title or len(clean_title) < 3:
-                    clean_title = line
-                if len(clean_title) > 160:
-                    clean_title = clean_title[:157].rstrip() + '...'
+                clean_title = re.sub(r'\s+', ' ', _INLINE_HEX_RE_PAGE.sub('', raw_tail)).strip(' :-–—|[]()')
+                is_pure_hex_tok = bool(re.fullmatch(r'(?:0x[0-9a-f]+|[0-9a-f]{4,8}h?)', clean_title, re.IGNORECASE))
+                has_own_desc = bool(
+                    clean_title
+                    and not is_pure_hex_tok
+                    and (len(clean_title) >= 3 or re.search(r'[A-Za-zÀ-ÿ]{2,}', clean_title))
+                )
 
-                # Gather matched line + up to 2 subsequent non-empty lines verbatim
-                ctx_lines = [line]
+                # Gather matched line segment + up to 2 subsequent non-empty lines verbatim,
+                # stopping IMMEDIATELY if the next line defines a different Entrust/AUD/ORA code
+                ctx_lines = [line_seg]
                 for k in (1, 2):
                     if pos_i + k < len(non_empty):
                         nxt_ln = non_empty[pos_i + k][1]
+                        if _line_defines_other_code(nxt_ln, code_upper):
+                            break
+                        m_nxt_other = _OTHER_CODE_BOUNDARY_RE.search(nxt_ln)
+                        if m_nxt_other and m_nxt_other.group(1).upper() != code_upper:
+                            nxt_prefix = nxt_ln[:m_nxt_other.start()].strip()
+                            if nxt_prefix and len(nxt_prefix) >= 4 and len(' '.join(ctx_lines)) + len(nxt_prefix) <= 440:
+                                ctx_lines.append(nxt_prefix)
+                            break
                         if len(' '.join(ctx_lines)) + len(nxt_ln) <= 440:
                             ctx_lines.append(nxt_ln)
+
+                # Reject empty / hex-only rows so adjacent code definitions never bleed in
+                ctx_desc_only = ' '.join(ctx_lines[1:]).strip() if len(ctx_lines) > 1 else ''
+                ctx_desc_clean = re.sub(r'\s+', ' ', _INLINE_HEX_RE_PAGE.sub('', ctx_desc_only)).strip(' :-–—|[]()')
+                if not has_own_desc and len(ctx_desc_clean) < 4:
+                    continue
+                if not has_own_desc:
+                    clean_title = ctx_desc_clean
+                if _starts_with_other_code(clean_title, code_upper):
+                    continue
+                if len(clean_title) > 160:
+                    clean_title = clean_title[:157].rstrip() + '...'
+
                 excerpt = ' | '.join(ctx_lines)
                 if len(excerpt) > 450:
                     excerpt = excerpt[:447].rstrip() + '...'
@@ -1410,6 +1481,7 @@ def extract_entrust_codes_from_html_or_text(doc_res, filename, rel_path):
 
     _PURE_HEX_CELL_RE = re.compile(r'^(?:0x[0-9a-fA-F]+|[0-9a-fA-F]{6,8}h?)$', re.IGNORECASE)
     _INLINE_HEX_RE = re.compile(r'\(?\b0x[0-9a-fA-F]+\b\)?', re.IGNORECASE)
+    seen_table_codes = set()
 
     for cells, r_anchor, sec_num in (doc_res.get('tableRows') or []):
         if not cells:
@@ -1422,6 +1494,7 @@ def extract_entrust_codes_from_html_or_text(doc_res, filename, rel_path):
                 code_col_idx = 1
         if not code_upper:
             continue
+        seen_table_codes.add(code_upper)
 
         rest_cells = []
         for i, c in enumerate(cells):
@@ -1430,21 +1503,36 @@ def extract_entrust_codes_from_html_or_text(doc_res, filename, rel_path):
             cs = c.strip()
             if not cs or _PURE_HEX_CELL_RE.match(cs):
                 continue
+            other_cell_code, _ = _match_table_cell_code(cs)
+            if other_cell_code and other_cell_code != code_upper:
+                continue
+            if _starts_with_other_code(cs, code_upper):
+                continue
             cs_clean = re.sub(r'\s+', ' ', _INLINE_HEX_RE.sub('', cs)).strip(' :-–—|[]()')
-            if cs_clean and cs_clean.upper() != code_upper:
+            for om in _OTHER_CODE_BOUNDARY_RE.finditer(cs_clean):
+                if om.group(1).upper() != code_upper:
+                    cs_clean = cs_clean[:om.start()].strip(' :-–—|[]()')
+                    break
+            if cs_clean and cs_clean.upper() != code_upper and not _starts_with_other_code(cs_clean, code_upper):
                 rest_cells.append(cs_clean)
         rest_joined = ' | '.join(rest_cells)
         if len(rest_joined) < 4:
             tail_clean = re.sub(r'\s+', ' ', _INLINE_HEX_RE.sub('', inline_tail or '')).strip(' :-–—|[]()')
-            if len(tail_clean) < 4:
+            for om in _OTHER_CODE_BOUNDARY_RE.finditer(tail_clean):
+                if om.group(1).upper() != code_upper:
+                    tail_clean = tail_clean[:om.start()].strip(' :-–—|[]()')
+                    break
+            if len(tail_clean) < 4 or _starts_with_other_code(tail_clean, code_upper):
                 continue
             rest_joined = tail_clean
 
         title_raw = (rest_cells[0] if rest_cells else rest_joined).strip()
+        if _starts_with_other_code(title_raw, code_upper) or _starts_with_other_code(rest_joined, code_upper):
+            continue
         if len(title_raw) > 160:
             title_raw = title_raw[:157].rstrip() + '...'
         desc_raw = rest_joined[:450] + ('...' if len(rest_joined) > 450 else '')
-        excerpt = ' | '.join(cells)
+        excerpt = ' | '.join(c for c in cells if not _starts_with_other_code(c, code_upper))
         if len(excerpt) > 450:
             excerpt = excerpt[:447].rstrip() + '...'
 
@@ -1479,7 +1567,10 @@ def extract_entrust_codes_from_html_or_text(doc_res, filename, rel_path):
         use_page_fragment=False
     )
     for code_upper, entry in prose_codes.items():
-        if code_upper not in scored_by_code:
-            scored_by_code[code_upper] = (50, entry)
+        if code_upper in seen_table_codes or code_upper in scored_by_code:
+            continue
+        if _starts_with_other_code(entry.get('title'), code_upper) or _starts_with_other_code(entry.get('excerpt'), code_upper):
+            continue
+        scored_by_code[code_upper] = (50, entry)
 
     return {code: payload for code, (_, payload) in sorted(scored_by_code.items())}
