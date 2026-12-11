@@ -103,6 +103,9 @@ function isPiiMaskEnabled() {
     return !!(typeof window !== 'undefined' && window.__piiMaskEnabled);
   }
 }
+if (typeof window !== 'undefined') {
+  window.isPiiMaskEnabledGlobal = isPiiMaskEnabled;
+}
 
 function _maskSingleIdPart(part) {
   const s = String(part || '').trim();
@@ -1683,12 +1686,12 @@ document.addEventListener('DOMContentLoaded', () => {
      ========================================================================== */
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
-    version: 'v3.18.1',
-    build: 627,
+    version: 'v3.19.0',
+    build: 628,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
-    gitCommit: 'AUDIT-PARITY-3181',
+    gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-10 14:00',
+    buildDate: '2026-12-11 15:00',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -1719,9 +1722,9 @@ document.addEventListener('DOMContentLoaded', () => {
       state.serverCapabilities = Array.isArray(liveVerPayload.capabilities) ? liveVerPayload.capabilities : [];
     }
 
-    const expectedVer = 'v3.18.1';
+    const expectedVer = 'v3.19.0';
     const liveCaps = state.serverCapabilities || [];
-    const backendMismatch = Boolean(liveVerPayload && (!liveVerPayload.serverCodeVersion || liveVerPayload.serverCodeVersion !== expectedVer || !liveCaps.includes('audit-parity-3181')));
+    const backendMismatch = Boolean(liveVerPayload && (!liveVerPayload.serverCodeVersion || liveVerPayload.serverCodeVersion !== expectedVer || !liveCaps.includes('enterprise-governance-3190')));
     state.backendOutdatedInMemory = backendMismatch;
 
     const badge = document.getElementById('app-version-badge');
@@ -2252,6 +2255,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof renderOperationalTelemetryOverview === 'function') {
       renderOperationalTelemetryOverview(window.UserTraceReport?.forensicMatrixData || null);
     }
+    if (window.EnterpriseSuiteV319) {
+      window.EnterpriseSuiteV319.renderTomcatStackTracesOverview(window.UserTraceReport?.forensicMatrixData || null);
+      window.EnterpriseSuiteV319.renderAuditHistoryOverview(window.UserTraceReport?.forensicMatrixData || null);
+    }
     if (window.threatRadarEngine) {
       const logsArr = state.logs || [];
       ['threat-radar-overview-container', 'threat-radar-full-container', 'threat-radar-main-container'].forEach(cid => {
@@ -2620,7 +2627,7 @@ document.addEventListener('DOMContentLoaded', () => {
       suiteLabel: 'Suite de Diagnóstico',
       confidentialUse: 'Confidencial — Para uso exclusivo de <strong>{client}</strong>.',
       digitalSeal: '<strong>[SELLO DIGITAL SHA-256 DE AUTENTICIDAD & AUDITORÍA]:</strong>',
-      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.18.1',
+      validatedBy: 'Validado por IT SERVICIOS Suite Enterprise v3.19.0',
       onePageTitle: 'DICTAMEN EJECUTIVO DIRECTIVO — AUDITORÍA FORENSE ENTRUST',
       onePageHealth: 'Salud Operativa Clúster',
       onePageTraces: 'Trazas Procesadas',
@@ -2715,7 +2722,7 @@ document.addEventListener('DOMContentLoaded', () => {
       suiteLabel: 'Diagnostic Suite',
       confidentialUse: 'Confidential — For the exclusive use of <strong>{client}</strong>.',
       digitalSeal: '<strong>[SHA-256 DIGITAL AUDIT & AUTHENTICITY SEAL]:</strong>',
-      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.18.1',
+      validatedBy: 'Validated by IT SERVICIOS Suite Enterprise v3.19.0',
       onePageTitle: 'EXECUTIVE BOARD BRIEFING — ENTRUST FORENSIC AUDIT',
       onePageHealth: 'Cluster Health Index',
       onePageTraces: 'Processed Logs',
@@ -4710,6 +4717,9 @@ document.addEventListener('DOMContentLoaded', () => {
             </tbody>
           </table>
         ` : ''}
+        ${(window.EnterpriseSuiteV319 && typeof window.EnterpriseSuiteV319.buildTomcatStackTracesReportHtml === 'function')
+          ? window.EnterpriseSuiteV319.buildTomcatStackTracesReportHtml(fmData)
+          : ''}
       </div>
     `;
 
@@ -5307,6 +5317,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         <!-- Sección 1: Comparativa Volumétrica Multi-Servidor (Ejecutivo C-Level) -->
         ${serversComparisonSectionHtml}
+
+        <!-- Sección 1B: Comparativa Histórica Entre Auditorías (Tendencia / Delta v3.19.0) -->
+        ${(window.EnterpriseSuiteV319 && typeof window.EnterpriseSuiteV319.buildHistoryComparisonReportSectionHtml === 'function')
+          ? window.EnterpriseSuiteV319.buildHistoryComparisonReportSectionHtml()
+          : ''}
 
         <!-- Sección 2: Plan Estratégico de Remediación en 3 Fases (Ejecutivo C-Level) -->
         <div id="rpt-sec-roadmap" class="rpt-s-exec" style="margin-top:18px; margin-bottom:24px;">
@@ -8506,6 +8521,10 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
               if (typeof renderOperationalTelemetryOverview === 'function') {
                 renderOperationalTelemetryOverview(fm || null);
               }
+              if (window.EnterpriseSuiteV319) {
+                window.EnterpriseSuiteV319.renderTomcatStackTracesOverview(fm || null);
+                window.EnterpriseSuiteV319.renderAuditHistoryOverview(fm || null);
+              }
             }).catch(() => {});
           }
         }
@@ -9789,6 +9808,10 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     }
     if (typeof renderOperationalTelemetryOverview === 'function') {
       renderOperationalTelemetryOverview(window.UserTraceReport?.forensicMatrixData || null);
+    }
+    if (window.EnterpriseSuiteV319) {
+      window.EnterpriseSuiteV319.renderTomcatStackTracesOverview(window.UserTraceReport?.forensicMatrixData || null);
+      window.EnterpriseSuiteV319.renderAuditHistoryOverview(window.UserTraceReport?.forensicMatrixData || null);
     }
   }
 

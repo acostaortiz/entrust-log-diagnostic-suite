@@ -1,3 +1,4 @@
+import hashlib
 import http.server
 import bisect
 import csv
@@ -28,6 +29,14 @@ try:
     import pdf_extractor
 except Exception:
     pdf_extractor = None
+try:
+    import auth_rbac
+except Exception:
+    auth_rbac = None
+try:
+    import audit_snapshots
+except Exception:
+    audit_snapshots = None
 
 PORT = 8085
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -36,8 +45,8 @@ UPLOADS_DIR = os.path.join(DATA_DIR, 'uploads')
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
-SERVER_CODE_VERSION = 'v3.18.1'
-STATS_SCHEMA_VERSION = 'v3.18.1'
+SERVER_CODE_VERSION = 'v3.19.0'
+STATS_SCHEMA_VERSION = 'v3.19.0'
 STATS_MIGRATION_LOCK = threading.Lock()
 INDEXING_LOCK = threading.Lock()
 UPLOAD_JOBS_LOCK = threading.Lock()
@@ -3275,7 +3284,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 }
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
             conn.commit()
             conn.close()
             conn = None
@@ -3302,7 +3311,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 try:
                     cur = conn.cursor()
                     cur.execute('DELETE FROM logs WHERE line_num >= ?', (file_start_line,))
-                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
+                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
                     conn.commit()
                 except Exception as rb_err:
                     print(f"Error en rollback parcial de {actual_display_name}: {rb_err}")
@@ -3986,6 +3995,51 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Headers', '*')
         self.end_headers()
 
+    def _client_ip(self):
+        fwd = (self.headers.get('X-Real-IP') or self.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
+        if fwd:
+            return fwd
+        try:
+            return str(self.client_address[0])
+        except Exception:
+            return '127.0.0.1'
+
+    def _audit_action(self, action, status='OK', details=None, user=None):
+        if auth_rbac is None:
+            return
+        u = user if isinstance(user, dict) else getattr(self, '_current_user', None) or {}
+        auth_rbac.record_audit_event(
+            DATA_DIR,
+            action=action,
+            username=u.get('username', 'anonymous'),
+            role=u.get('role', 'system'),
+            ip=self._client_ip(),
+            status=status,
+            details=details,
+        )
+
+    def _check_auth_or_reject(self, method, path):
+        if auth_rbac is None:
+            self._current_user = {'username': 'anonymous-local', 'displayName': 'Operador Local', 'role': 'admin', 'authBypassed': True}
+            return True
+        allowed, status, err_msg, user = auth_rbac.check_request_auth(DATA_DIR, method, path, self.headers)
+        self._current_user = user or {'username': 'anonymous', 'displayName': 'Anónimo', 'role': 'anonymous'}
+        if not allowed:
+            self._audit_action('AUTH_DENIED', status=f'HTTP_{status}', details={'method': method, 'path': path, 'reason': err_msg}, user=self._current_user)
+            self.send_json({'error': err_msg, 'status': 'denied', 'code': status}, status=status)
+            return False
+        return True
+
+    def _read_json_body(self):
+        try:
+            length = int(self.headers.get('Content-Length', 0) or 0)
+        except Exception:
+            length = 0
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length).decode('utf-8', errors='replace')
+        return json.loads(raw) if raw.strip() else {}
+
     def do_POST(self):
         if self.is_malicious_request(self.path):
             self.send_error(403, 'Forbidden: Blocked executable or probe request')
@@ -3994,11 +4048,16 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
 
+        if not self._check_auth_or_reject('POST', path):
+            return
+
         if path == '/api/upload-chunk':
             self.handle_upload_chunk()
         elif path == '/api/ingest-local':
+            self._audit_action('INGEST_LOCAL', status='OK', details={'path': path})
             self.handle_ingest_local()
         elif path == '/api/ingest-batch':
+            self._audit_action('INGEST_BATCH', status='OK', details={'path': path})
             self.handle_ingest_batch()
         elif path == '/api/clients':
             self.handle_save_clients()
@@ -4011,8 +4070,10 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         elif path == '/api/notes/delete':
             self.handle_delete_note()
         elif path == '/api/upload-manual':
+            self._audit_action('MANUAL_UPLOADED', status='OK', details={'filename': self.headers.get('X-File-Name', '')})
             self.handle_upload_manual()
         elif path == '/api/custom-manuals/delete':
+            self._audit_action('MANUAL_DELETED', status='OK')
             self.handle_delete_custom_manual()
         elif path == '/api/custom-manuals/set-version':
             self.handle_set_custom_manual_version()
@@ -4021,11 +4082,29 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         elif path == '/api/pcap-analyze-server-file':
             self.handle_pcap_analyze_server_file()
         elif path == '/api/session-files/delete':
+            self._audit_action('SESSION_FILES_DELETED', status='OK')
             self.handle_delete_session_files()
         elif path == '/api/session-files/reassign':
+            self._audit_action('SESSION_FILES_REASSIGNED', status='OK')
             self.handle_reassign_session_files()
         elif path == '/api/channel-catalog':
             self.handle_save_channel_catalog()
+        elif path == '/api/auth/login':
+            self.handle_auth_login()
+        elif path == '/api/auth/logout':
+            self.handle_auth_logout()
+        elif path == '/api/auth/config':
+            self.handle_auth_config()
+        elif path == '/api/auth/users':
+            self.handle_auth_users_post()
+        elif path == '/api/audit-snapshots':
+            self.handle_save_audit_snapshot()
+        elif path == '/api/audit-snapshots/delete':
+            self.handle_delete_audit_snapshot()
+        elif path == '/api/audit-snapshots/compare':
+            self.handle_compare_audit_snapshots_post()
+        elif path == '/api/export-delivery-zip':
+            self.handle_export_delivery_zip()
         elif path == '/api/clear-session':
             post_query = urllib.parse.parse_qs(parsed_url.query)
             client_param = post_query.get('client', [None])[0]
@@ -4043,6 +4122,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 except Exception:
                     pass
             res = clear_active_session(client_param=client_param, purge_db=True)
+            self._audit_action('SESSION_CLEARED', status='OK', details={'client': client_param})
             self.send_json({
                 'success': True,
                 'activeDb': None,
@@ -4064,6 +4144,9 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         path = parsed_url.path
         query = urllib.parse.parse_qs(parsed_url.query)
 
+        if not self._check_auth_or_reject('GET', path):
+            return
+
         if path == '/api/logs':
             self.handle_api_logs(query)
         elif path == '/api/stats':
@@ -4071,6 +4154,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         elif path == '/api/clear-session':
             client_param = query.get('client', [None])[0]
             res = clear_active_session(client_param=client_param, purge_db=True)
+            self._audit_action('SESSION_CLEARED', status='OK', details={'client': client_param})
             self.send_json({
                 'success': True,
                 'activeDb': None,
@@ -4083,6 +4167,16 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_get_engineers()
         elif path == '/api/version':
             self.handle_get_version()
+        elif path == '/api/auth/status':
+            self.handle_auth_status()
+        elif path == '/api/auth/users':
+            self.handle_auth_users_get()
+        elif path == '/api/auth/audit-log':
+            self.handle_auth_audit_log(query)
+        elif path == '/api/audit-snapshots':
+            self.handle_list_audit_snapshots(query)
+        elif path == '/api/audit-snapshots/compare':
+            self.handle_compare_audit_snapshots_get(query)
         elif path == '/api/upload-status':
             job_id = (query.get('jobId', [''])[0] or '').strip()
             with UPLOAD_JOBS_LOCK:
@@ -4817,7 +4911,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'hardened-520-3171',
                 'resilient-upload-3172',
                 'forensics-telemetry-3180',
-                'audit-parity-3181'
+                'audit-parity-3181',
+                'enterprise-governance-3190'
             ],
             'serverUptimeSeconds': round(time.time() - SERVER_START_TIME, 1) if 'SERVER_START_TIME' in globals() else 0,
             'pythonVersion': sys.version.split()[0],
@@ -5330,7 +5425,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                                 cur.execute(
                                     "DELETE FROM server_stats WHERE key IN "
-                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')"
+                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')"
                                 )
                                 conn.commit()
                             else:
@@ -5554,7 +5649,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             client_display = stats_cached.get('client') or client_param or 'Entrust Client'
             stats_obj = recompute_sqlite_stats_obj(cur, db, client_display, remaining)
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
             conn.commit()
             conn.close()
 
@@ -6217,7 +6312,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'INSERT OR REPLACE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
                     (acct_key, ch_name, segment, m_type, notes),
                 )
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
             conn.commit()
             cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
             rows = [
@@ -6232,10 +6327,14 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
     def handle_forensic_matrix(self, query):
         client_param = query.get('client', [None])[0]
         refresh = query.get('refresh', ['0'])[0] == '1'
+        status_code, payload = self._compute_forensic_matrix_payload(client_param=client_param, refresh=refresh)
+        self.send_json(payload, status=status_code)
+
+    def _compute_forensic_matrix_payload(self, client_param=None, refresh=False):
         db = resolve_client_db(client_param)
 
         if not db or not os.path.exists(db):
-            self.send_json({
+            return 200, {
                 'status': 'empty',
                 'totalLogs': 0,
                 'totalErrors': 0,
@@ -6252,8 +6351,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'latencyTelemetry': None,
                 'securityAnomalies': None,
                 'channelTelemetry': None
-            }, status=200)
-            return
+            }
 
         try:
             conn = sqlite3.connect(db, timeout=30.0)
@@ -6261,15 +6359,14 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             if not refresh:
-                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v9'")
+                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v10'")
                 cached_row = cur.fetchone()
                 if cached_row and cached_row[0]:
                     cached_payload = json.loads(cached_row[0])
                     cached_payload['activeDb'] = os.path.basename(db)
                     cached_payload['dbSizeMb'] = round(os.path.getsize(db) / (1024 * 1024), 2)
                     conn.close()
-                    self.send_json(cached_payload)
-                    return
+                    return 200, cached_payload
 
             _ensure_extended_schema(cur)
             loaded_files = []
@@ -6918,7 +7015,17 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                         'diagnosis': f'{tc_lifecycle} traza(s) informativa(s) de arranque/parada del contenedor Catalina.' if tc_lifecycle > 0 else 'Sin eventos de ciclo de vida en la muestra.'
                     }
                 ],
-                'evidenceSamples': tc_samples
+                'evidenceSamples': tc_samples,
+                'topStackTraces': (
+                    audit_snapshots.extract_top_java_stack_traces(
+                        cur,
+                        intervals=(lambda iv: iv[0])(_load_session_file_intervals(cur)),
+                        starts=(lambda iv: iv[1])(_load_session_file_intervals(cur)),
+                        resolve_source_fn=_resolve_line_source,
+                        limit=10,
+                    )
+                    if audit_snapshots is not None else []
+                )
             }
 
             # 7. Automated Post-Mortem Forensic Summary
@@ -7055,15 +7162,15 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
 
             try:
-                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v9', json.dumps(result_payload, ensure_ascii=False)))
+                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v10', json.dumps(result_payload, ensure_ascii=False)))
                 conn.commit()
             except Exception:
                 pass
 
             conn.close()
-            self.send_json(result_payload)
+            return 200, result_payload
         except Exception as e:
-            self.send_json({'error': str(e), 'status': 'error'}, status=500)
+            return 500, {'error': str(e), 'status': 'error'}
 
     def _resolve_pcap_db(self, client_param=None):
         slug = get_client_slug(client_param) if client_param else 'general'
@@ -7242,12 +7349,509 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             self.send_json({'error': str(e), 'status': 'error'}, status=500)
 
-    def send_json(self, data, status=200):
+    def _html_esc(self, s):
+        return (
+            str(s or '')
+            .replace('&', '&amp;')
+            .replace('<', '&lt;')
+            .replace('>', '&gt;')
+            .replace('"', '&quot;')
+        )
+
+    def _mask_if_needed(self, text, mask_pii, is_user=False):
+        if not mask_pii:
+            return str(text or '')
+        return mask_pii_user(str(text or '')) if is_user else mask_pii_text(str(text or ''))
+
+    def _load_stats_json_from_db(self, db):
+        if not db or not os.path.exists(db):
+            return {}
+        try:
+            conn = sqlite3.connect(db, timeout=15.0)
+            cur = conn.cursor()
+            cur.execute("SELECT value FROM server_stats WHERE key='stats_json'")
+            row = cur.fetchone()
+            conn.close()
+            if row and row[0]:
+                return json.loads(row[0]) or {}
+        except Exception:
+            pass
+        return {}
+
+    def handle_auth_status(self):
+        if auth_rbac is None:
+            self.send_json({'success': True, 'authEnabled': False, 'authenticated': False, 'user': None, 'roles': ['admin', 'specialist', 'viewer']})
+            return
+        cfg = auth_rbac.load_config(DATA_DIR)
+        tok = auth_rbac.extract_token_from_headers(self.headers)
+        user = auth_rbac.verify_session_token(DATA_DIR, tok) if tok else None
+        self.send_json({
+            'success': True,
+            'authEnabled': bool(cfg.get('authEnabled', False)),
+            'authenticated': bool(user),
+            'user': user,
+            'roles': list(auth_rbac.VALID_ROLES),
+        })
+
+    def handle_auth_login(self):
+        if auth_rbac is None:
+            self.send_json({'error': 'Módulo auth_rbac no disponible'}, status=500)
+            return
+        try:
+            body = self._read_json_body()
+            username = str(body.get('username') or '').strip()
+            password = str(body.get('password') or '')
+            user = auth_rbac.authenticate_user(DATA_DIR, username, password)
+            if not user:
+                self._audit_action('AUTH_LOGIN_FAILED', status='DENIED', details={'username': username}, user={'username': username or 'unknown', 'role': 'anonymous'})
+                self.send_json({'error': 'Credenciales inválidas o usuario inactivo'}, status=401)
+                return
+            token = auth_rbac.create_session_token(DATA_DIR, user)
+            is_https = (self.headers.get('X-Forwarded-Proto') or '').lower() == 'https'
+            cookie_val = auth_rbac.build_session_cookie_header(token, secure=is_https)
+            self._audit_action('AUTH_LOGIN', status='OK', details={'username': user['username'], 'role': user['role']}, user=user)
+            cfg = auth_rbac.load_config(DATA_DIR)
+            self.send_json(
+                {
+                    'success': True,
+                    'token': token,
+                    'user': user,
+                    'authEnabled': bool(cfg.get('authEnabled', False)),
+                },
+                status=200,
+                extra_headers=[('Set-Cookie', cookie_val)],
+            )
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def handle_auth_logout(self):
+        if auth_rbac is None:
+            self.send_json({'success': True})
+            return
+        self._audit_action('AUTH_LOGOUT', status='OK')
+        cookie_clear = auth_rbac.build_session_cookie_header('', max_age=0)
+        self.send_json({'success': True}, status=200, extra_headers=[('Set-Cookie', cookie_clear)])
+
+    def handle_auth_config(self):
+        if auth_rbac is None:
+            self.send_json({'error': 'Módulo auth_rbac no disponible'}, status=500)
+            return
+        try:
+            body = self._read_json_body()
+            enabled = bool(body.get('authEnabled', False))
+            cfg = auth_rbac.set_auth_enabled(DATA_DIR, enabled)
+            self._audit_action('AUTH_CONFIG_UPDATED', status='OK', details={'authEnabled': bool(cfg.get('authEnabled'))})
+            self.send_json({'success': True, 'authEnabled': bool(cfg.get('authEnabled'))})
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def handle_auth_users_get(self):
+        if auth_rbac is None:
+            self.send_json({'success': True, 'users': []})
+            return
+        cfg = auth_rbac.load_config(DATA_DIR)
+        self.send_json({
+            'success': True,
+            'authEnabled': bool(cfg.get('authEnabled', False)),
+            'users': auth_rbac.list_users(DATA_DIR),
+        })
+
+    def handle_auth_users_post(self):
+        if auth_rbac is None:
+            self.send_json({'error': 'Módulo auth_rbac no disponible'}, status=500)
+            return
+        try:
+            body = self._read_json_body()
+            action = str(body.get('action') or 'upsert').strip().lower()
+            username = str(body.get('username') or '').strip()
+            if action == 'delete':
+                ok, err = auth_rbac.delete_user(DATA_DIR, username)
+                if not ok:
+                    self.send_json({'error': err or 'No se pudo eliminar'}, status=400)
+                    return
+                self._audit_action('RBAC_USER_DELETE', status='OK', details={'targetUser': username})
+                self.send_json({'success': True, 'users': auth_rbac.list_users(DATA_DIR)})
+                return
+            user_obj, err = auth_rbac.upsert_user(
+                DATA_DIR,
+                username=username,
+                role=str(body.get('role') or 'viewer').strip().lower(),
+                display_name=str(body.get('displayName') or username).strip(),
+                password=body.get('password') or None,
+                active=body.get('active', True),
+            )
+            if err:
+                self.send_json({'error': err}, status=400)
+                return
+            self._audit_action('RBAC_USER_UPSERT', status='OK', details={'targetUser': user_obj['username'], 'role': user_obj['role']})
+            self.send_json({'success': True, 'user': user_obj, 'users': auth_rbac.list_users(DATA_DIR)})
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def handle_auth_audit_log(self, query):
+        if auth_rbac is None:
+            self.send_json({'success': True, 'events': []})
+            return
+        try:
+            lim = int(query.get('limit', ['200'])[0] or 200)
+        except Exception:
+            lim = 200
+        events = auth_rbac.read_audit_events(DATA_DIR, limit=lim)
+        self.send_json({'success': True, 'events': events})
+
+    def handle_list_audit_snapshots(self, query):
+        if audit_snapshots is None:
+            self.send_json({'success': True, 'snapshots': []})
+            return
+        client_flt = (query.get('client', [''])[0] or '').strip().lower()
+        snaps = audit_snapshots.load_snapshots(DATA_DIR)
+        if client_flt:
+            filtered = [s for s in snaps if client_flt in str(s.get('clientName') or '').lower()]
+            if filtered:
+                snaps = filtered
+        self.send_json({'success': True, 'snapshots': snaps})
+
+    def handle_save_audit_snapshot(self):
+        if audit_snapshots is None:
+            self.send_json({'error': 'Módulo audit_snapshots no disponible'}, status=500)
+            return
+        try:
+            body = self._read_json_body()
+            client_param = (body.get('client') or '').strip() or None
+            label = (body.get('label') or '').strip() or None
+            db = resolve_client_db(client_param)
+            if not db or not os.path.exists(db):
+                self.send_json({'error': 'No hay sesión SQLite activa para guardar snapshot'}, status=404)
+                return
+            status_code, fm = self._compute_forensic_matrix_payload(client_param=client_param, refresh=False)
+            if status_code != 200 or not isinstance(fm, dict) or fm.get('status') == 'empty':
+                self.send_json({'error': 'Sesión vacía o error calculando matriz forense'}, status=400)
+                return
+            stats_obj = self._load_stats_json_from_db(db)
+            eff_client = client_param or stats_obj.get('client') or os.path.basename(db).replace('_audit.db', '')
+            cur_user = (getattr(self, '_current_user', None) or {}).get('username', 'system')
+            snap_obj = audit_snapshots.build_snapshot_from_session(
+                eff_client,
+                os.path.basename(db),
+                fm,
+                stats_obj=stats_obj,
+                label=label,
+                saved_by=cur_user,
+            )
+            saved = audit_snapshots.save_snapshot(DATA_DIR, snap_obj)
+            self._audit_action('AUDIT_SNAPSHOT_SAVED', status='OK', details={'snapshotId': saved['id'], 'client': eff_client})
+            self.send_json({'success': True, 'snapshot': saved, 'snapshots': audit_snapshots.load_snapshots(DATA_DIR)})
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def handle_delete_audit_snapshot(self):
+        if audit_snapshots is None:
+            self.send_json({'error': 'Módulo audit_snapshots no disponible'}, status=500)
+            return
+        try:
+            body = self._read_json_body()
+            sid = str(body.get('id') or '').strip()
+            ok = audit_snapshots.delete_snapshot(DATA_DIR, sid)
+            if not ok:
+                self.send_json({'error': 'Snapshot no encontrado'}, status=404)
+                return
+            self._audit_action('AUDIT_SNAPSHOT_DELETED', status='OK', details={'snapshotId': sid})
+            self.send_json({'success': True, 'snapshots': audit_snapshots.load_snapshots(DATA_DIR)})
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def _resolve_compare_pair(self, base_id, target_id, client_param):
+        snaps = audit_snapshots.load_snapshots(DATA_DIR)
+        by_id = {str(s.get('id')): s for s in snaps}
+        base_snap = by_id.get(str(base_id or '').strip())
+        if not base_snap:
+            return None, 'Snapshot base no encontrado'
+        t_id = str(target_id or 'live').strip()
+        if not t_id or t_id == 'live':
+            db = resolve_client_db(client_param or base_snap.get('clientName'))
+            if not db or not os.path.exists(db):
+                return None, 'No hay sesión SQLite activa para comparar'
+            status_code, fm = self._compute_forensic_matrix_payload(client_param=client_param, refresh=False)
+            if status_code != 200 or fm.get('status') == 'empty':
+                return None, 'La sesión actual está vacía'
+            stats_obj = self._load_stats_json_from_db(db)
+            eff_client = client_param or stats_obj.get('client') or base_snap.get('clientName') or ''
+            curr_snap = audit_snapshots.build_snapshot_from_session(
+                eff_client, os.path.basename(db), fm, stats_obj=stats_obj, label='Sesión Actual en Vivo'
+            )
+        else:
+            curr_snap = by_id.get(t_id)
+            if not curr_snap:
+                return None, 'Snapshot objetivo no encontrado'
+        comp = audit_snapshots.compare_snapshots(base_snap, curr_snap)
+        return comp, None
+
+    def handle_compare_audit_snapshots_get(self, query):
+        if audit_snapshots is None:
+            self.send_json({'error': 'Módulo audit_snapshots no disponible'}, status=500)
+            return
+        base_id = query.get('baseId', [''])[0]
+        target_id = query.get('targetId', ['live'])[0]
+        client_param = query.get('client', [None])[0]
+        comp, err = self._resolve_compare_pair(base_id, target_id, client_param)
+        if err:
+            self.send_json({'error': err}, status=404)
+            return
+        self.send_json({'success': True, 'comparison': comp})
+
+    def handle_compare_audit_snapshots_post(self):
+        if audit_snapshots is None:
+            self.send_json({'error': 'Módulo audit_snapshots no disponible'}, status=500)
+            return
+        try:
+            body = self._read_json_body()
+            comp, err = self._resolve_compare_pair(
+                body.get('baseId', ''),
+                body.get('targetId', 'live'),
+                body.get('client'),
+            )
+            if err:
+                self.send_json({'error': err}, status=404)
+                return
+            self.send_json({'success': True, 'comparison': comp})
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def _build_fallback_executive_html(self, client_name, fm, stats_obj, comp_data, mask_pii):
+        total_logs = int(fm.get('totalLogs') or 0)
+        total_errors = int(fm.get('totalErrors') or 0)
+        health = round(max(0.0, (1.0 - (total_errors / total_logs)) * 100.0), 2) if total_logs > 0 else 100.0
+        pm = fm.get('postMortem') or {}
+        top_stacks = (fm.get('tomcatHealth') or {}).get('topStackTraces') or []
+        verdict = self._mask_if_needed(pm.get('executiveVerdict') or '', mask_pii)
+        stack_rows_html = ''.join(
+            f"<tr><td>{idx + 1}</td><td><code>{self._html_esc(st.get('exceptionClass'))}</code></td>"
+            f"<td><code>{self._html_esc(st.get('rootFrame'))}</code></td>"
+            f"<td>{int(st.get('count') or 0):,}</td>"
+            f"<td>{self._html_esc(', '.join(st.get('nodes') or []))}</td>"
+            f"<td>{self._html_esc(self._mask_if_needed(st.get('sampleMessage') or '', mask_pii))}</td></tr>"
+            for idx, st in enumerate(top_stacks[:10])
+        ) or '<tr><td colspan="6">Sin excepciones Java agrupadas en catalina.out.</td></tr>'
+
+        comp_html = ''
+        if isinstance(comp_data, dict) and isinstance(comp_data.get('metrics'), dict):
+            c_rows = ''.join(
+                f"<tr><td>{self._html_esc(m.get('label'))}</td>"
+                f"<td>{m.get('base')}</td><td>{m.get('current')}</td>"
+                f"<td>{'+' if float(m.get('delta') or 0) >= 0 else ''}{m.get('delta')}</td>"
+                f"<td><b>{self._html_esc(m.get('status'))}</b></td></tr>"
+                for m in comp_data['metrics'].values()
+            )
+            comp_html = (
+                f"<h2>Comparativa Historica vs Snapshot Base ({self._html_esc((comp_data.get('base') or {}).get('label'))})</h2>"
+                f"<p>{self._html_esc(comp_data.get('summaryText') or '')}</p>"
+                f"<table><thead><tr><th>Indicador</th><th>Base</th><th>Actual</th><th>Delta</th><th>Tendencia</th></tr></thead>"
+                f"<tbody>{c_rows}</tbody></table>"
+            )
+
+        return (
+            "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'>"
+            f"<title>Informe Ejecutivo Entrust - {self._html_esc(client_name)}</title>"
+            "<style>body{font-family:Arial,Helvetica,sans-serif;color:#1e293b;margin:28px;line-height:1.45;}"
+            "h1{color:#0f172a;border-bottom:3px solid #0a3d6d;padding-bottom:8px;}"
+            "h2{color:#0a3d6d;margin-top:24px;}table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px;}"
+            "th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}th{background:#f1f5f9;}</style></head><body>"
+            f"<h1>IT SERVICIOS DE VENEZUELA, S.A. - Dictamen Forense Entrust IdentityGuard</h1>"
+            f"<p><b>Cliente:</b> {self._html_esc(client_name)} | <b>Fecha:</b> {time.strftime('%Y-%m-%d %H:%M:%S')} | "
+            f"<b>Anonimizacion PII:</b> {'ACTIVA' if mask_pii else 'DESACTIVADA'}</p>"
+            f"<table><thead><tr><th>Eventos Totales</th><th>Salud Global</th><th>Incidentes Criticos</th><th>Cuentas Bloqueadas Activas</th></tr></thead>"
+            f"<tbody><tr><td>{total_logs:,}</td><td>{health}%</td><td>{total_errors:,}</td><td>{int(fm.get('activeLockedUsers') or 0):,}</td></tr></tbody></table>"
+            f"<p><b>Veredicto Ejecutivo:</b> {self._html_esc(verdict)}</p>"
+            f"{comp_html}"
+            f"<h2>Top Causas Raiz Java / catalina.out</h2>"
+            f"<table><thead><tr><th>#</th><th>Excepcion</th><th>Frame Raiz</th><th>Ocurrencias</th><th>Nodos</th><th>Mensaje</th></tr></thead>"
+            f"<tbody>{stack_rows_html}</tbody></table></body></html>"
+        )
+
+    def handle_export_delivery_zip(self):
+        try:
+            body = self._read_json_body()
+            client_param = (body.get('client') or '').strip() or None
+            mask_pii = bool(body.get('maskPii', False))
+            snapshot_base_id = (body.get('snapshotBaseId') or '').strip()
+            passed_html = body.get('reportHtml')
+
+            db = resolve_client_db(client_param)
+            if not db or not os.path.exists(db):
+                self.send_json({'error': 'No hay sesión SQLite indexada para generar paquete de entrega.'}, status=404)
+                return
+
+            status_code, fm = self._compute_forensic_matrix_payload(client_param=client_param, refresh=False)
+            if status_code != 200 or not isinstance(fm, dict) or fm.get('status') == 'empty':
+                self.send_json({'error': 'No hay datos forenses disponibles para empaquetar.'}, status=400)
+                return
+
+            stats_obj = self._load_stats_json_from_db(db)
+            eff_client = client_param or stats_obj.get('client') or os.path.basename(db).replace('_audit.db', '')
+            slug = get_client_slug(eff_client)
+            date_tag = time.strftime('%Y-%m-%d')
+
+            conn = sqlite3.connect(db, timeout=30.0)
+            cur = conn.cursor()
+            locked_users = aggregate_sqlite_users(cur, outcome_filter='locked')
+            unprefixed_users = aggregate_sqlite_users(cur, outcome_filter='no_prefix')
+            conn.close()
+
+            # Unificar cuentas sin prefijo que también hayan disparado 5205003
+            seen_unpref = {u['user'] for u in unprefixed_users}
+            for u in (fm.get('usersList') or []):
+                uname = str(u.get('user') or '')
+                if uname and uname not in seen_unpref and ('5205003' in (u.get('codes') or {}) and '/' not in uname):
+                    unprefixed_users.append(u)
+                    seen_unpref.add(uname)
+
+            comp_data = None
+            if audit_snapshots is not None and snapshot_base_id:
+                comp_data, _ = self._resolve_compare_pair(snapshot_base_id, 'live', eff_client)
+
+            # 1. CSV Cuentas Bloqueadas
+            buf_locked = io.StringIO()
+            w_locked = csv.writer(buf_locked)
+            w_locked.writerow(['Usuario', 'Estado', 'Total_Eventos', 'Fallos', 'Exitos', 'IPs', 'Ultimo_Bloqueo', 'Ultimo_Exito', 'Codigos'])
+            for u in locked_users:
+                ips_val = ', '.join(sorted(list(u.get('ips') or [])))
+                codes_val = '; '.join(f"{k}:{v.get('total', 0)}" for k, v in (u.get('codes') or {}).items())
+                w_locked.writerow([
+                    self._mask_if_needed(u.get('user', ''), mask_pii, is_user=True),
+                    'BLOQUEADO_ACTIVO',
+                    int(u.get('total') or 0),
+                    int(u.get('errors') or 0),
+                    int(u.get('success') or 0),
+                    ips_val,
+                    u.get('lastLockTime', ''),
+                    u.get('lastSuccessTime', ''),
+                    codes_val,
+                ])
+            bytes_locked = ('\ufeff' + buf_locked.getvalue()).encode('utf-8')
+
+            # 2. CSV Usuarios sin Prefijo / 5205003
+            buf_unpref = io.StringIO()
+            w_unpref = csv.writer(buf_unpref)
+            w_unpref.writerow(['Usuario_Sin_Prefijo', 'Total_Eventos', 'Fallos', 'Exitos', 'IPs', 'Primera_Vista', 'Ultima_Vista', 'Codigos'])
+            for u in unprefixed_users:
+                ips_raw = u.get('ips') or []
+                ips_val = ', '.join(sorted(list(ips_raw))) if not isinstance(ips_raw, str) else ips_raw
+                codes_raw = u.get('codes') or {}
+                if isinstance(codes_raw, dict):
+                    codes_val = '; '.join(
+                        f"{k}:{(v.get('total', 0) if isinstance(v, dict) else v)}"
+                        for k, v in codes_raw.items()
+                    )
+                else:
+                    codes_val = str(codes_raw)
+                w_unpref.writerow([
+                    self._mask_if_needed(u.get('user', ''), mask_pii, is_user=True),
+                    int(u.get('total') or 0),
+                    int(u.get('errors') or 0),
+                    int(u.get('success') or 0),
+                    ips_val,
+                    u.get('firstSeen', ''),
+                    u.get('lastSeen', ''),
+                    codes_val,
+                ])
+            bytes_unpref = ('\ufeff' + buf_unpref.getvalue()).encode('utf-8')
+
+            # 3. CSV Top Stack Traces Tomcat/Java
+            top_stacks = (fm.get('tomcatHealth') or {}).get('topStackTraces') or []
+            buf_stack = io.StringIO()
+            w_stack = csv.writer(buf_stack)
+            w_stack.writerow(['Ranking', 'Clase_Excepcion', 'Frame_Raiz', 'Ocurrencias', 'Nodos', 'Primera_Vista', 'Ultima_Vista', 'Mensaje_Muestra'])
+            for idx, st in enumerate(top_stacks):
+                w_stack.writerow([
+                    idx + 1,
+                    st.get('exceptionClass', ''),
+                    st.get('rootFrame', ''),
+                    int(st.get('count') or 0),
+                    ', '.join(st.get('nodes') or []),
+                    st.get('firstSeen', ''),
+                    st.get('lastSeen', ''),
+                    self._mask_if_needed(st.get('sampleMessage', ''), mask_pii, is_user=False),
+                ])
+            bytes_stack = ('\ufeff' + buf_stack.getvalue()).encode('utf-8')
+
+            # 4. Informe HTML Ejecutivo
+            if isinstance(passed_html, str) and len(passed_html.strip()) >= 120:
+                html_text = mask_pii_text(passed_html) if mask_pii else passed_html
+            else:
+                html_text = self._build_fallback_executive_html(eff_client, fm, stats_obj, comp_data, mask_pii)
+            bytes_html = html_text.encode('utf-8')
+
+            # 5. Resumen Ejecutivo Metricas JSON
+            summary_json = {
+                'generatedAt': time.strftime('%Y-%m-%d %H:%M:%S'),
+                'suiteVersion': SERVER_CODE_VERSION,
+                'clientName': eff_client,
+                'activeDb': os.path.basename(db),
+                'maskPiiApplied': mask_pii,
+                'totalLogs': int(fm.get('totalLogs') or 0),
+                'totalErrors': int(fm.get('totalErrors') or 0),
+                'uniqueValidUsers': int(fm.get('uniqueValidUsers') or 0),
+                'activeLockedUsersCount': len(locked_users),
+                'unprefixedUsersCount': len(unprefixed_users),
+                'topStackTracesCount': len(top_stacks),
+                'postMortem': fm.get('postMortem') or {},
+                'comparison': comp_data,
+            }
+            bytes_json = json.dumps(summary_json, ensure_ascii=False, indent=2).encode('utf-8')
+
+            files_map = [
+                (f'01_Informe_Ejecutivo_{slug}_{date_tag}.html', bytes_html),
+                (f'02_Cuentas_Bloqueadas_{slug}_{date_tag}.csv', bytes_locked),
+                (f'03_Usuarios_Sin_Prefijo_5205003_{slug}_{date_tag}.csv', bytes_unpref),
+                (f'04_Top_StackTraces_Tomcat_{slug}_{date_tag}.csv', bytes_stack),
+                ('05_Resumen_Ejecutivo_Metricas.json', bytes_json),
+            ]
+
+            manifest_lines = [
+                f'# MANIFIESTO CRIPTOGRAFICO SHA-256 - IT SERVICIOS DE VENEZUELA, S.A.',
+                f'# Suite Version: {SERVER_CODE_VERSION} | Cliente: {eff_client} | Fecha: {time.strftime("%Y-%m-%d %H:%M:%S")}',
+                f'# Anonimizacion PII: {"ACTIVA" if mask_pii else "DESACTIVADA"}',
+                '',
+            ]
+            for fname, payload_bytes in files_map:
+                digest = hashlib.sha256(payload_bytes).hexdigest()
+                manifest_lines.append(f'{digest}  {fname}')
+            bytes_manifest = ('\n'.join(manifest_lines) + '\n').encode('utf-8')
+
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, mode='w', compression=zipfile.ZIP_DEFLATED) as zf:
+                for fname, payload_bytes in files_map:
+                    zf.writestr(fname, payload_bytes)
+                zf.writestr('MANIFEST_SHA256.txt', bytes_manifest)
+            zip_bytes = zip_buf.getvalue()
+
+            self._audit_action(
+                'DELIVERY_ZIP_EXPORTED',
+                status='OK',
+                details={'client': eff_client, 'maskPii': mask_pii, 'sizeBytes': len(zip_bytes)},
+            )
+
+            zip_name = f'Paquete_Entrega_Entrust_{slug}_{date_tag}.zip'
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/zip')
+            self.send_header('Content-Disposition', f'attachment; filename="{zip_name}"')
+            self.send_header('Content-Length', str(len(zip_bytes)))
+            self.send_header('X-Manifest-Files', str(len(files_map) + 1))
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(zip_bytes)
+        except Exception as e:
+            self.send_json({'error': str(e), 'status': 'error'}, status=500)
+
+    def send_json(self, data, status=200, extra_headers=None):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Access-Control-Allow-Origin', '*')
+        if extra_headers:
+            for hk, hv in extra_headers:
+                self.send_header(hk, hv)
         self.end_headers()
         self.wfile.write(body)
 

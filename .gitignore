@@ -18,3 +18,6 @@ Thumbs.db
 manuals/custom/.extracted/
 manuals/custom/.metadata.json
 data/custom_pdf_codes.json
+data/auth_config.json
+data/security_audit.jsonl
+data/audit_snapshots.json

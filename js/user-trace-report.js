@@ -1713,9 +1713,10 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           { code: 'TOMCAT_DEPLOY_ERROR (Lifecycle / listenerStart / JARs)', count: tcDeploy, failCount: tcDeployF, severity: tcDeployF > 0 ? 'CRÍTICO' : 'OK' },
           { code: 'TOMCAT_NETWORK_ERROR (Bind / SocketTimeout / Connect)', count: tcNet, failCount: tcNetF, severity: tcNetF > 0 ? 'ALTO' : 'OK' },
           { code: 'TOMCAT_THREAD_POOL (StuckThread / maxThreads)', count: tcPool, failCount: tcPoolF, severity: tcPoolF > 0 ? 'CRÍTICO' : (tcPool > 0 ? 'ADVERTENCIA' : 'OK') },
-          { code: 'TOMCAT_CLIENT_ABORT (Cierre cliente HTTP, no error servidor)', count: tcAbort, failCount: 0, severity: 'INFO' }
+          { name: 'TOMCAT_CLIENT_ABORT (Cierre cliente HTTP, no error servidor)', code: 'TOMCAT_CLIENT_ABORT (Cierre cliente HTTP, no error servidor)', count: tcAbort, failCount: 0, severity: 'INFO' }
         ],
-        evidenceSamples: []
+        evidenceSamples: [],
+        topStackTraces: []
       };
 
       const postMortem = {
@@ -1939,6 +1940,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
       const totalUsers = fmTab ? (fmTab.uniqueValidUsers ?? allUsers.length) : Math.max(allUsers.length, st?.globalStreamMetrics?.totalUniqueUsers || 0);
       const errorUsers = fmTab ? (fmTab.usersWithErrors ?? allUsers.filter(u => u.errors > 0 || u.isLocked).length) : allUsers.filter(u => u.errors > 0 || u.isLocked).length;
       const successUsers = fmTab ? (fmTab.usersClean ?? Math.max(0, totalUsers - errorUsers)) : allUsers.filter(u => u.errors === 0 && !u.isLocked).length;
+      const lockedUsers = fmTab ? (fmTab.activeLockedUsers ?? allUsers.filter(u => u.isLocked).length) : allUsers.filter(u => u.isLocked).length;
+      const noPrefixUsersCount = fmTab?.channelTelemetry?.unprefixed5205003?.uniqueUsers ?? allUsers.filter(u => !String(u.username || u.user || '').includes('/') && !/^(?:user_mele|miapro|bmapiuser\d*)$/i.test(String(u.username || u.user || ''))).length;
       const directorySubtitle = (fmTab && totalUsers > allUsers.length)
         ? `Directorio Nominal: Top ${allUsers.length.toLocaleString()} de ${totalUsers.toLocaleString()} usuarios — escriba en el buscador para consultar el 100% en SQLite`
         : 'Directorio Nominal (Cero Falsos Positivos):';

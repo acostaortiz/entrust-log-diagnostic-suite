@@ -17,7 +17,7 @@
   <script src="js/html2pdf.bundle.min.js" defer></script>
 
   <!-- CSS -->
-  <link rel="stylesheet" href="css/styles.css?v=627.0">
+  <link rel="stylesheet" href="css/styles.css?v=628.0">
 </head>
 <body>
 
@@ -38,7 +38,7 @@
         <div>
           <div class="brand-subtitle" style="display:flex; align-items:center; gap:8px;">
             <span>Suite de Diagnóstico — Entrust IdentityGuard OnPremise</span>
-            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.18.1 (Build 627)</span>
+            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.19.0 (Build 628)</span>
           </div>
         </div>
       </div>
@@ -60,6 +60,7 @@
           <button class="btn btn-primary" id="btn-open-engineer-modal" onclick="document.getElementById('engineer-modal').classList.add('active'); if(window.renderRegisteredEngineersList) window.renderRegisteredEngineersList();" style="padding:5px 12px; font-size:0.75rem; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;" title="Gestionar perfiles de ingenieros y firmas">+ Ingeniero</button>
         </div>
 
+        <button class="theme-toggle-btn" id="btn-auth-session" style="white-space:nowrap;" title="Autenticación y Control de Acceso RBAC">🔓 Sesión Local</button>
         <button class="theme-toggle-btn" id="btn-toggle-pii-mask" style="white-space:nowrap;" title="Activar/Desactivar Anonimización PII (GDPR / SUDEBAN)">🛡️ Anonimizar PII</button>
         <button class="theme-toggle-btn" id="btn-toggle-theme" style="white-space:nowrap;" title="Cambiar entre Modo Claro y Oscuro">Modo Claro / Oscuro</button>
       </div>
@@ -187,6 +188,12 @@
                 <div style="font-size:0.7rem; color:var(--text-muted);">Esquema compatible con Elasticsearch/Splunk</div>
               </div>
             </button>
+            <button class="header-dropdown-item" id="btn-export-delivery-zip">
+              <div>
+                <div style="font-weight:700;">Paquete Entrega Cliente (.ZIP)</div>
+                <div style="font-size:0.7rem; color:var(--text-muted);">Informe + Bloqueados + 5205003 + StackTraces + SHA-256</div>
+              </div>
+            </button>
           </div>
         </div>
 
@@ -230,6 +237,12 @@
               <div>
                 <div style="font-weight:700;">Crear Ticket Zoho Desk</div>
                 <div style="font-size:0.7rem; color:var(--text-muted);">Escalamiento a soporte IT Servicios</div>
+              </div>
+            </button>
+            <button class="header-dropdown-item" id="btn-open-security-rbac">
+              <div>
+                <div style="font-weight:700;">Seguridad, RBAC &amp; Bitácora ISO</div>
+                <div style="font-size:0.7rem; color:var(--text-muted);">Roles admin/specialist/viewer y registro inmutable</div>
               </div>
             </button>
           </div>
@@ -437,6 +450,8 @@
         </div>
       </div>
       <div id="operational-telemetry-overview-grid" style="margin-top:16px;"></div>
+      <div id="tomcat-stacktraces-overview-panel" style="margin-top:16px;"></div>
+      <div id="audit-history-overview-panel" style="margin-top:16px;"></div>
     </div>
 
     <!-- 1.5 PESTAÑA: CENSO & TRAZABILIDAD DE USUARIOS (POBLACIÓN 3M+) -->
@@ -1210,6 +1225,9 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
             <button class="btn" id="btn-download-onepage-exec-report" style="background:transparent; border:none; color:#f43f5e; font-size:0.78rem; padding:6px 10px; font-weight:600; border-radius:4px;" title="Generar lámina ejecutiva de 1 sola página PDF para Vicepresidencia y Gerencia de TI">
               📄 Lámina VP (1 Pág)
             </button>
+            <button class="btn" id="btn-download-delivery-zip" style="background:#047857; border:none; color:#fff; font-size:0.78rem; padding:6px 10px; font-weight:600; border-radius:4px;" title="Descargar Paquete de Entrega Cliente (.ZIP con Informe, CSVs y MANIFEST_SHA256.txt)">
+              📦 Paquete (.ZIP)
+            </button>
           </div>
 
                     <!-- GRUPO 2: FORMATOS DE DATOS -->
@@ -1791,11 +1809,11 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
   <script src="js/pptxgen.bundle.js" defer></script>
   <script src="js/topology-engine.js?v=550.0"></script>
   <script src="js/aud-official-catalog.js?v=609.0"></script>
-  <script src="js/kb-database.js?v=627.0"></script>
+  <script src="js/kb-database.js?v=628.0"></script>
   <script src="js/manuals-engine.js?v=612.0"></script>
   <script src="js/log-parser.js?v=624.0"></script>
   <script src="js/storage-engine.js?v=615.0"></script>
-    <script src="js/threat-radar.js?v=627.0"></script>
+    <script src="js/threat-radar.js?v=628.0"></script>
   <script src="js/remediation-engine.js?v=623.0"></script>
   <script src="js/notes-engine.js?v=623.0"></script>
   <script src="js/copilot-engine.js?v=617.0"></script>
@@ -1805,10 +1823,11 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
 
   <script src="js/cert-auditor.js?v=623.0"></script>
   <script src="js/syslog-collector.js?v=550.0"></script>
-  <script src="js/user-trace-report.js?v=627.0"></script>
+  <script src="js/user-trace-report.js?v=628.0"></script>
   <script src="js/crypto-auditor.js?v=550.0"></script>
   <script src="js/pcap-analyzer.js?v=608.0"></script>
-  <script src="js/app.js?v=627.0"></script>
+  <script src="js/app.js?v=628.0"></script>
+  <script src="js/enterprise-suite-v319.js?v=628.0"></script>
 
 
   <!-- MODAL UNIVERSAL: INSPECTOR FORENSE DE CÓDIGOS, PATRONES Y EXTRACCIÓN DIRECTA -->
@@ -2032,6 +2051,81 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
         <button class="btn" onclick="document.getElementById('crypto-modal').classList.remove('active');" style="font-size:0.75rem; padding:4px 14px; cursor:pointer;">Cerrar</button>
       </div>
 
+    </div>
+  </div>
+
+  <!-- MODAL LOGIN / SESIÓN RBAC (v3.19.0) -->
+  <div id="auth-login-modal" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.78); z-index:9998; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; width:100%; max-width:420px; box-shadow:0 20px 50px rgba(0,0,0,0.45); overflow:hidden;">
+      <div style="padding:14px 18px; background:var(--bg-secondary); border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0; font-size:1rem; color:var(--text-main);">🔐 Control de Acceso — Suite Entrust</h3>
+        <button type="button" id="btn-close-auth-login-modal" class="btn" style="padding:3px 10px; font-size:0.78rem;">Cerrar</button>
+      </div>
+      <form id="auth-login-form" style="padding:18px; display:flex; flex-direction:column; gap:10px;">
+        <div id="auth-login-error-msg" style="display:none; padding:8px 10px; border-radius:6px; background:rgba(220,38,38,0.15); border:1px solid rgba(248,113,113,0.4); color:#fca5a5; font-size:0.8rem;"></div>
+        <label style="font-size:0.8rem; color:var(--text-muted);">Usuario
+          <input type="text" id="auth-login-username" required placeholder="admin / tomas.acosta / auditor.cliente" style="width:100%; margin-top:4px; padding:8px 10px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-main);">
+        </label>
+        <label style="font-size:0.8rem; color:var(--text-muted);">Contraseña
+          <input type="password" id="auth-login-password" required placeholder="••••••••" style="width:100%; margin-top:4px; padding:8px 10px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-main);">
+        </label>
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:6px;">
+          <button type="button" id="btn-auth-logout-action" class="btn" style="display:none; background:rgba(220,38,38,0.15); color:#f87171; border:1px solid rgba(248,113,113,0.35);">Cerrar Sesión</button>
+          <button type="submit" class="btn btn-primary">Ingresar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL SEGURIDAD, RBAC & BITÁCORA ISO 27001 / SUDEBAN (v3.19.0) -->
+  <div id="security-rbac-modal" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.78); z-index:9998; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; width:100%; max-width:920px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(0,0,0,0.45); overflow:hidden;">
+      <div style="padding:14px 18px; background:var(--bg-secondary); border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0; font-size:1.02rem; color:var(--text-main);">🛡️ Seguridad, Roles RBAC &amp; Bitácora Inmutable (ISO 27001 / SUDEBAN)</h3>
+        <button type="button" id="btn-close-security-rbac-modal" class="btn" style="padding:4px 12px; font-size:0.78rem;">Cerrar</button>
+      </div>
+      <div style="padding:16px 18px; overflow-y:auto; display:flex; flex-direction:column; gap:14px;">
+        <div id="rbac-admin-error" style="display:none; padding:10px 12px; border-radius:6px; background:rgba(220,38,38,0.15); border:1px solid rgba(248,113,113,0.4); color:#fca5a5; font-size:0.82rem;"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 12px; border-radius:8px; background:var(--bg-secondary); border:1px solid var(--border-color);">
+          <div>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.85rem; cursor:pointer; color:var(--text-main);">
+              <input type="checkbox" id="rbac-toggle-auth-enabled"> Activar Autenticación Obligatoria + RBAC (Cookies HMAC + PBKDF2)
+            </label>
+            <div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">HTTPS Ubuntu Nginx: <code>sudo bash scripts/setup-https-nginx.sh 10.16.13.86</code></div>
+          </div>
+          <button type="button" id="btn-refresh-audit-log" class="btn" style="font-size:0.76rem; padding:6px 10px;">Actualizar Datos</button>
+        </div>
+
+        <form id="rbac-create-user-form" style="display:grid; grid-template-columns:1fr 1.2fr 0.8fr 1fr auto; gap:8px; align-items:end;">
+          <input type="text" id="rbac-new-username" required placeholder="usuario" style="padding:7px 9px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-main); font-size:0.8rem;">
+          <input type="text" id="rbac-new-displayname" placeholder="Nombre completo" style="padding:7px 9px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-main); font-size:0.8rem;">
+          <select id="rbac-new-role" style="padding:7px 9px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-main); font-size:0.8rem;">
+            <option value="viewer">viewer (solo lectura)</option>
+            <option value="specialist">specialist (analista)</option>
+            <option value="admin">admin (control total)</option>
+          </select>
+          <input type="password" id="rbac-new-password" required placeholder="Contraseña" style="padding:7px 9px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-main); font-size:0.8rem;">
+          <button type="submit" class="btn btn-primary" style="font-size:0.78rem; padding:7px 12px;">Guardar Usuario</button>
+        </form>
+
+        <div>
+          <h4 style="margin:0 0 6px 0; font-size:0.88rem; color:var(--text-main);">Usuarios RBAC Configurados</h4>
+          <table style="width:100%; border-collapse:collapse; font-size:0.8rem;">
+            <thead><tr style="background:var(--bg-secondary); text-align:left;"><th style="padding:6px 8px;">Usuario</th><th style="padding:6px 8px;">Nombre</th><th style="padding:6px 8px;">Rol</th><th style="padding:6px 8px;">Último Acceso</th><th style="padding:6px 8px;"></th></tr></thead>
+            <tbody id="rbac-users-tbody"></tbody>
+          </table>
+        </div>
+
+        <div>
+          <h4 style="margin:0 0 6px 0; font-size:0.88rem; color:var(--text-main);">Bitácora de Auditoría de Uso (Últimos 150 eventos)</h4>
+          <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
+            <table style="width:100%; border-collapse:collapse;">
+              <thead><tr style="background:var(--bg-secondary); text-align:left; font-size:0.75rem;"><th style="padding:5px 7px;">Fecha/Hora</th><th style="padding:5px 7px;">Acción</th><th style="padding:5px 7px;">Usuario (Rol)</th><th style="padding:5px 7px;">IP</th><th style="padding:5px 7px;">Estado</th></tr></thead>
+              <tbody id="rbac-audit-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
