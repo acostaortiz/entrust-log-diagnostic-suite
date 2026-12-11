@@ -77,6 +77,11 @@ class ManualsEngine {
         paths: ['manuals/entrust_idaas_docs.html'],
         type: 'builtin'
       },
+      'vIDaaS_548_relnotes': {
+        title: '📋 Release Notes IDaaS 5.48 - Actualización Oficial (Diciembre 2026)',
+        paths: ['manuals/entrust_idaas_548_releasenotes.html'],
+        type: 'builtin'
+      },
       'v10_0_custom': {
         title: '📚 Entrust IdentityGuard v10.0 - Manuales & PDFs Cargados (v10.x)',
         paths: [],

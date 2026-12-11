@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Entrust IDaaS Release 5.48 - Notas de la Versión Oficiales (Diciembre 2026)</title>
+  <style>
+    :root {
+      --primary: #0a3d6d;
+      --secondary: #0284c7;
+      --accent: #dc2626;
+      --warn: #d97706;
+      --ok: #047857;
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --subtle: #f1f5f9;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --border: #cbd5e1;
+      --code-bg: #e2e8f0;
+      --code-fg: #991b1b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1329;
+        --card-bg: #132247;
+        --subtle: #1e293b;
+        --text: #f8fafc;
+        --text-muted: #94a3b8;
+        --border: #334155;
+        --code-bg: #020617;
+        --code-fg: #fca5a5;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      line-height: 1.6;
+      color: var(--text);
+      background: var(--bg);
+      margin: 0;
+      padding: 24px;
+    }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .header {
+      background: linear-gradient(135deg, #0a3d6d 0%, #0369a1 60%, #0f172a 100%);
+      color: #ffffff;
+      padding: 24px 30px;
+      border-radius: 10px;
+      margin-bottom: 22px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.18);
+    }
+    .header h1 { margin: 0 0 8px 0; font-size: 1.75rem; }
+    .header p { margin: 0; opacity: 0.92; font-size: 0.94rem; }
+    .header a { color: #bae6fd; font-weight: 700; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      background: #0284c7;
+      color: #fff;
+      border: 1px solid #7dd3fc;
+    }
+    .badge-crit { background: #dc2626; border-color: #fca5a5; }
+    .section {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+    }
+    h2 {
+      color: var(--secondary);
+      border-bottom: 2px solid var(--secondary);
+      padding-bottom: 8px;
+      margin-top: 0;
+      font-size: 1.25rem;
+    }
+    h3 {
+      color: var(--text);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      font-size: 1.05rem;
+      border-left: 4px solid var(--secondary);
+      padding-left: 10px;
+    }
+    ul, ol { padding-left: 22px; }
+    li { margin-bottom: 7px; }
+    code {
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--code-fg);
+      word-break: break-word;
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      margin-right: 6px;
+    }
+    .tag-impact { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .tag-ops { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+    .tag-api { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
+    .tag-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .box-impact {
+      background: rgba(220, 38, 38, 0.07);
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px;
+      margin: 10px 0 16px 0;
+      border-radius: 0 6px 6px 0;
+    }
+    .box-info {
+      background: rgba(2, 132, 199, 0.08);
+      border-left: 4px solid var(--secondary);
+      padding: 12px 16px;
+      margin: 10px 0 16px 0;
+      border-radius: 0 6px 6px 0;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.88rem; }
+    th, td { padding: 9px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { background: var(--subtle); color: var(--secondary); font-weight: 700; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header" id="sec-idaas-548-header">
+    <h1>Entrust Identity as a Service (IDaaS) — Release 5.48</h1>
+    <p>Boletín Oficial de Actualización Cloud, Matriz de Impacto, Cambios OIDC/FAPI 2.0, APIs REST y Correcciones</p>
+    <p style="margin-top:6px; font-size:0.86rem;">
+      Documentación oficial: <a href="https://docs.trustedauth.com/blog/2026/idaas-5.48/" target="_blank" rel="noopener noreferrer">https://docs.trustedauth.com/blog/2026/idaas-5.48/</a>
+    </p>
+    <div class="badge-row">
+      <span class="badge">RELEASE 5.48 — DICIEMBRE 2026</span>
+      <span class="badge badge-crit">CAMBIOS OIDC / ESG / IE11-EDGE LEGACY</span>
+      <span class="badge">FAPI 2.0 &amp; BIOMETRÍA FACIAL ADMIN</span>
+    </div>
+  </div>
+
+  <div class="section" id="sec-idaas-548-schedule">
+    <h2>Calendario Oficial de Despliegue Regional &amp; Resumen Ejecutivo de Impacto</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28%;">Fecha Oficial de Actualización</th>
+          <th style="width:36%;">Región Entrust IDaaS</th>
+          <th style="width:36%;">Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>8 de diciembre de 2026</strong></td><td>Alemania (Germany)</td><td>Programado / Activo en Región EU-DE</td></tr>
+        <tr><td><strong>10 de diciembre de 2026</strong></td><td>Sudamérica (South America)</td><td>Programado / Activo en Región SA</td></tr>
+        <tr><td><strong>10 de diciembre de 2026</strong></td><td>Irlanda (Ireland)</td><td>Programado / Activo en Región EU-IE</td></tr>
+        <tr><td><strong>10 de diciembre de 2026</strong></td><td>Estados Unidos (United States)</td><td>Programado / Activo en Región US</td></tr>
+      </tbody>
+    </table>
+
+    <div style="margin-top:14px;">
+      <ul>
+        <li><span class="tag tag-impact">Afectación / Acción Requerida</span> Fin de soporte para <strong>IE11 y Microsoft Edge Legacy</strong> (aviso en 5.48; bloqueo total en 5.49).</li>
+        <li><span class="tag tag-impact">Afectación / Acción Requerida</span> Cambios de compatibilidad <strong>OIDC / OAuth</strong>: claims booleanos nativos en JSON (<code>true</code>/<code>false</code>) y revocación inmediata de tokens ante reutilización de códigos de autorización en <code>/api/oidc/token</code> (<code>invalid_grant</code>).</li>
+        <li><span class="tag tag-impact">Afectación / Acción Requerida</span> Ciclo de vida de <strong>Enterprise Service Gateway (ESG)</strong>: soporte para 5.45–5.48; futura incompatibilidad para versiones <code>&lt; 5.33</code>.</li>
+        <li><span class="tag tag-ops">Revisión Operativa</span> <strong>Secreto de cliente OIDC (Client Secret)</strong> visible una sola vez al crear o rotar (usar <em>Client Secret Alternative</em> para rotación sin corte).</li>
+        <li><span class="tag tag-api">Revisión API</span> Nuevos endpoints de Administration API, campos obsoletos (<em>deprecated</em>) y nuevos webhooks <code>tokenpush.notification.sent</code> / <code>tokenpush.notification.failed</code>.</li>
+        <li><span class="tag tag-ok">Sin Afectación</span> Nuevas funcionalidades en Portal de Usuario, Biometría Facial, Passkeys, bloqueos granulares, Account Recovery, Soft Token Sync, FAPI 2.0 y correcciones generales.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 1. ACCIONES REQUERIDAS Y CAMBIOS CON POSIBLE AFECTACIÓN -->
+  <div class="section" id="sec-idaas-548-impact">
+    <h2>1. Acciones Requeridas y Cambios con Posible Afectación</h2>
+
+    <h3 id="sec-idaas-548-ie11">1.1. Fin de soporte para navegadores antiguos (Internet Explorer 11 y Edge Legacy)</h3>
+    <div class="box-impact">
+      <p><strong>[AFECTACIÓN: SÍ — Aviso en 5.48; bloqueo total en 5.49]</strong></p>
+      <p>El soporte para IE11 y Microsoft Edge Legacy finalizó en mayo de 2023, incluyendo ventanas de inicio de sesión embebidas en aplicaciones de escritorio que usen esos motores. En la versión 5.48, los usuarios verán un aviso de navegador no soportado (con un mensaje de respaldo si la aplicación principal no logra cargar). A partir de la <strong>Release 5.49</strong>, el acceso desde estos navegadores y ventanas embebidas será bloqueado por completo. <em>(Microsoft Edge basado en Chromium no se ve afectado).</em></p>
+      <ul>
+        <li>Migrar a versiones actuales de Microsoft Edge (Chromium), Google Chrome o Mozilla Firefox antes de la actualización a 5.49.</li>
+        <li>Revisar aplicaciones de escritorio con ventanas de inicio de sesión embebidas y contactar al proveedor o administrador para actualizarlas a un motor compatible o al navegador del sistema (instalar un navegador compatible o cambiar el predeterminado no actualiza las ventanas embebidas).</li>
+      </ul>
+    </div>
+
+    <h3 id="sec-idaas-548-oidc">1.2. Cambios de compatibilidad en OIDC/OAuth (Claims booleanos y reutilización de códigos)</h3>
+    <div class="box-impact">
+      <p><strong>[AFECTACIÓN: SÍ — Aplica a Standard OIDC y Enhanced OAuth security, incluidas integraciones existentes]</strong></p>
+      <ul>
+        <li><strong>Claims booleanos en tokens:</strong> Los claims de usuario con valores booleanos copiados en ID tokens y tokens de acceso JWT de OAuth (incluidos <code>email_verified</code> y <code>phone_number_verified</code>) ahora utilizan valores booleanos nativos de JSON (<code>true</code> / <code>false</code>) en lugar de cadenas de texto (<code>"true"</code> / <code>"false"</code>), alineándose con UserInfo. Los claims de texto y numéricos no cambian.</li>
+        <li><strong>Reutilización de códigos de autorización:</strong> Intentar canjear un código de autorización ya consumido en <code>/api/oidc/token</code> ahora devuelve <code>invalid_grant</code> y <strong>revoca inmediatamente</strong> los tokens almacenados asociados al intercambio original, incluida toda la cadena de <em>refresh tokens</em>.</li>
+      </ul>
+      <p><strong>Puntos de atención:</strong></p>
+      <ul>
+        <li>Actualizar modelos de datos, parsers y comparaciones basadas en cadenas de texto (<code>"true"</code>/<code>"false"</code>) en sus aplicaciones cliente antes de la actualización a 5.48.</li>
+        <li>Evitar reintentos automáticos o intercambios duplicados en <code>/api/oidc/token</code>: si una respuesta exitosa se retrasa o se pierde, un reintento invalidará los tokens obtenidos en el primer intercambio. Si se desconoce el resultado, inicie un nuevo flujo de autorización. (La revocación no garantiza el rechazo inmediato de tokens JWT validados localmente por servidores de recursos).</li>
+      </ul>
+    </div>
+
+    <h3 id="sec-idaas-548-esg">1.3. Ciclo de vida y compatibilidad de Enterprise Service Gateway (ESG)</h3>
+    <div class="box-impact">
+      <p><strong>[AFECTACIÓN: SÍ — Para entornos con gateways desactualizados]</strong></p>
+      <p>Entrust da soporte a las últimas cuatro versiones de ESG: <strong>5.48</strong> (actual) y las tres anteriores: <strong>5.45, 5.46 (incluida 5.46.1) y 5.47</strong>. Además, en una próxima versión se introducirán cambios que dejarán incompatibles las versiones de ESG anteriores a la <strong>5.33</strong>.</p>
+      <ul>
+        <li>Actualizar los Enterprise Service Gateways a la versión <strong>5.48</strong> para mantener soporte y parches de seguridad del sistema operativo.</li>
+        <li>Si un gateway antiguo falla al actualizar por conflictos de paquetes del sistema operativo, aplicar previamente la solución temporal descrita en la Release 5.47.1 (el script de actualización de 5.48 ya corrige este conflicto para futuras actualizaciones — ref. <code>43214</code>).</li>
+      </ul>
+    </div>
+
+    <h3 id="sec-idaas-548-secret">1.4. Protección de secretos de cliente OIDC (Visualización única)</h3>
+    <div class="box-impact">
+      <p><strong>[AFECTACIÓN: SÍ — A nivel operativo administrativo]</strong></p>
+      <p>Al crear o rotar un <code>Client Secret</code> en una aplicación OIDC, IDaaS muestra el valor generado una sola vez para su configuración y deja de ser visible en cuanto el administrador abandona la página. Se mantiene el campo <code>Client Secret (Alternative)</code> para rotaciones sin interrupción del servicio.</p>
+      <ul>
+        <li>Copiar y resguardar de inmediato el secreto generado antes de salir de la pantalla de configuración y utilizar el secreto alternativo para rotar credenciales sin tiempo de inactividad.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 2. NUEVAS FUNCIONALIDADES Y MEJORAS -->
+  <div class="section" id="sec-idaas-548-features">
+    <h2>2. Nuevas Funcionalidades y Mejoras</h2>
+
+    <h3 id="sec-idaas-548-activity">2.1. Perspectivas de seguridad y exportación CSV en Actividad del Portal de Usuario</h3>
+    <p><span class="tag tag-ok">Sin Afectación — Aditiva</span> La sección <em>Activity</em> del User Portal incorpora métricas de seguridad (autenticaciones fallidas, direcciones IP únicas, aplicaciones únicas y orígenes de red en el período seleccionado) y descarga en formato CSV de la actividad filtrada. Cada exportación genera un evento de auditoría. Revisar la política <strong>My Activity</strong> si se desea habilitar o restringir.</p>
+
+    <h3 id="sec-idaas-548-favorites">2.2. Favoritos granulares en el Portal de Usuario (SAML relay-state y ACS URL)</h3>
+    <p><span class="tag tag-ok">Sin Afectación — Usabilidad</span> Los usuarios pueden marcar como favoritos mosaicos individuales de SAML <em>relay-state</em> y URLs alternativas de Assertion Consumer Service (ACS) independientemente de la aplicación principal, y buscarlos por nombre (con desambiguación automática por nombre de aplicación).</p>
+
+    <h3 id="sec-idaas-548-biometric-invite">2.3. Registro de Passkey y Biometría Facial iniciado por el administrador</h3>
+    <p><span class="tag tag-ok">Sin Afectación — Aditiva</span> Los administradores pueden enviar invitaciones por correo con tiempo limitado (individuales o masivas) para que los usuarios registren un autenticador <strong>Passkey</strong> o <strong>Face Biometric</strong> sin habilitar el autoservicio en el User Portal (con auditoría de invitación y resultado). Configurar ajustes de <em>Magic Links</em> para validez.</p>
+
+    <h3 id="sec-idaas-548-verify-user">2.4. Verificación con Biometría Facial para flujos de Mesa de Ayuda (Verify User)</h3>
+    <p><span class="tag tag-ok">Sin Afectación — Aditiva</span> Los administradores de soporte pueden verificar la identidad de un usuario solicitando Biometría Facial en su app móvil desde <em>Verify User</em> (con desafío mutuo si está configurado), sumándose a OTP, Grid Card, Entrust Soft Token y Token Push.</p>
+
+    <h3 id="sec-idaas-548-lockout">2.5. Controles granulares de bloqueo y desbloqueo de autenticadores</h3>
+    <p><span class="tag tag-ok">Sin Afectación</span> En modo <code>Authenticator lockout</code>, se pueden configurar límites de intentos fallidos y tiempos de desbloqueo automático por separado para contraseñas (incluidas contraseñas con nombre) y autenticadores de segundo factor, habilitando desbloqueo selectivo por administrador o autoservicio en User Portal.</p>
+
+    <h3 id="sec-idaas-548-recovery">2.6. Mejoras en Recuperación de Cuenta y orden estricto de autenticadores</h3>
+    <div class="box-info">
+      <p><span class="tag tag-ops">Cambio Administrativo</span> No rompe configuraciones existentes, pero traslada la selección de autenticadores:</p>
+      <ul>
+        <li>Nueva aplicación dedicada <code>User Portal - Account Recovery</code> con reglas de recursos seleccionadas mediante <strong>Authentication Context Reference (ACR)</strong>. Soporta Passkey y User Login (Password Only o Skip Password + 2FA).</li>
+        <li>SSO se deshabilita durante la recuperación y se aplican factores de riesgo configurados.</li>
+        <li>La selección de autenticadores pasa de la política <em>Password Reset</em> a las reglas de recursos de <em>Account Recovery</em> (Password Reset conserva <code>Enable Mobile Forgot Password</code>).</li>
+        <li>Nueva opción <code>Enforce strict authenticator order</code> en flujos de inicio de sesión para migraciones graduales hacia Passkeys.</li>
+      </ul>
+    </div>
+
+    <h3 id="sec-idaas-548-softtoken">2.7. Sincronización de Entrust Soft Token y políticas con la app móvil</h3>
+    <p><span class="tag tag-ok">Sin Afectación — Opt-in</span> IDaaS notifica a Entrust Identity cuando un token se activa, edita, asigna, desbloquea, habilita, deshabilita, restablece o elimina. Permite PIN entre <strong>4 y 8 dígitos</strong> y aplicar políticas directamente en la app móvil mediante <code>Sync and Apply Policy Changes to Mobile Applications</code>.</p>
+
+    <h3 id="sec-idaas-548-fapi">2.8. Seguridad OAuth mejorada para cumplimiento FAPI 2.0 y control de Resource Servers</h3>
+    <div class="box-info">
+      <p><span class="tag tag-api">FAPI 2.0</span> Disponible al seleccionar <code>Enhanced OAuth security</code> en aplicaciones OIDC:</p>
+      <ul>
+        <li>Exige autenticación de cliente mediante <strong>Private Key JWT</strong>, <strong>DPoP</strong> (<em>Demonstrating Proof of Possession</em>), <strong>PAR</strong> (<em>Pushed Authorization Requests</em>), <strong>PKCE con S256</strong>, grant <code>Authorization Code</code>, firmas <code>PS256</code> o <code>ES256</code>, validaciones estrictas de tiempos y claim <code>aud</code> de cadena única.</li>
+        <li>Los Resource Servers incorporan el ajuste <code>Application access</code> para permitir todas las aplicaciones compatibles o restringirlo a aplicaciones seleccionadas.</li>
+      </ul>
+    </div>
+
+    <h3 id="sec-idaas-548-heartbeat">2.9. Notificaciones de latido (Heartbeat) de Enterprise Service Gateway</h3>
+    <p><span class="tag tag-ok">Monitoreo</span> IDaaS envía un correo a la dirección configurada cuando un ESG deja de enviar latidos durante al menos <strong>5 minutos</strong> y un único correo adicional al restablecerse la comunicación (sin alertas duplicadas por incidente).</p>
+  </div>
+
+  <!-- 3. ACTUALIZACIONES DE DOCUMENTACIÓN -->
+  <div class="section" id="sec-idaas-548-docs">
+    <h2>3. Actualizaciones de Documentación</h2>
+    <ul>
+      <li><strong>Guías de cumplimiento normativo:</strong> Mapeo de configuración y evidencia para <strong>CJIS Security Policy, DORA, HIPAA Security Rule, NIS2 Directive, NIST SP 800-63, NSIS (Dinamarca), PCI DSS y PSD2 SCA</strong>.</li>
+      <li><strong>Resistencia a ataques de autenticadores:</strong> Defensa frente a <em>credential stuffing</em>, <em>password spraying</em>, <em>replay</em>, phishing, fatiga de MFA, intercepción OTP y robo de autenticadores.</li>
+      <li><strong>Autenticación resistente al phishing:</strong> Guías para exigir Passkey/FIDO2 o certificados de usuario eliminando rutas débiles.</li>
+      <li><strong>Sincronización delta de Active Directory:</strong> Permisos de replicación AD requeridos por el Directory Sync Agent.</li>
+    </ul>
+  </div>
+
+  <!-- 4. CAMBIOS EN LAS API DE IDAAS -->
+  <div class="section" id="sec-idaas-548-api">
+    <h2>4. Cambios en las API de Identity as a Service (REST API &amp; Webhooks)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:24%;">Categoría</th>
+          <th style="width:76%;">Detalle de Endpoints, Modelos y Eventos (IDaaS 5.48)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Authentication API (Modelos)</strong></td>
+          <td>
+            <code>FIDOChallenge</code> añade <code>userVerification</code> (<code>DISCOURAGED</code>, <code>PREFERRED</code>, <code>REQUIRED</code>).<br>
+            <code>UserAuthenticatorLockoutStatus</code> añade <code>namedPasswordId</code> y <code>namedPasswordName</code>; marca <code>name</code> como obsoleto (<em>deprecated</em>).
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Administration API (Nuevos Endpoints)</strong></td>
+          <td>
+            • Búsqueda asíncrona de tokens Passkey/FIDO2: <code>POST /api/web/v1/async/fidotokenspaged</code> + endpoints <code>GET</code> de estado y resultado.<br>
+            • Invitaciones de registro Face y Passkey: <code>GET</code> y <code>PUT</code> en <code>/api/web/v1/users/{userid}/face/registrationinvitation</code> y <code>/api/web/v1/users/{userid}/fidotokens/registrationinvitation</code>.<br>
+            • Configuración de contraseñas con nombre: <code>GET /api/web/v1/users/{userid}/settings/namedpasswords</code>.<br>
+            • Desbloqueo selectivo de autenticadores (requiere permiso <code>USERS:EDIT</code>): <code>PUT /api/web/v1/users/{id}/authenticators/unlock</code>.
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Administration API (Modificados y Modelos)</strong></td>
+          <td>
+            • <code>GET /api/web/v1/users/{userid}/magiclink</code> añade el parámetro opcional <code>type</code>.<br>
+            • <code>UserPasswordSettings</code> agrupa datos en <code>namedPasswordDetails</code> (obsoletos <code>namedPasswordId</code> y <code>namedPasswordEnabled</code>).<br>
+            • <code>PasswordResetSettings</code> (v3+) ya no devuelve <code>groups</code> ni <code>authenticators</code> (gestionados en Account Recovery).<br>
+            • <code>DirectoryConnection</code> y <code>UserPasswordDetails</code>: los campos <code>certificate</code> y <code>passwordExpirationTime</code> dejan de estar obsoletos.<br>
+            • Nuevos modelos: <code>AuthenticatorLockoutSettings</code>, <code>AuthenticationFlow (strictAuthenticatorOrder)</code>, <code>EntrustSTAuthenticatorSettings (enforcePolicyChanges, pinLength)</code>, <code>FIDORegistrationInvitationInfo</code>, <code>FaceRegistrationInvitationInfo</code>, <code>GeneralSettings (authenticatorLockoutSettings)</code>, <code>NamedPasswordDetails</code>, <code>PasswordResetSettings (mobilePasswordResetEnabled)</code>, <code>UnlockAuthenticatorRequest/Response</code>.
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Webhooks</strong></td>
+          <td>Nuevos eventos: <code>tokenpush.notification.sent</code> y <code>tokenpush.notification.failed</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 5. CORRECCIONES Y MEJORAS OPERATIVAS -->
+  <div class="section" id="sec-idaas-548-fixes">
+    <h2>5. Correcciones y Mejoras Operativas (Listado Completo)</h2>
+
+    <h3 id="sec-idaas-548-fixes-auth">Autenticación y Portal de Usuario</h3>
+    <ul>
+      <li>Corrección de pantalla en blanco en inicios de sesión SAML iniciados por el SP cuando la cuenta del usuario está bloqueada (<code>10349</code>).</li>
+      <li>Selección automática del único contacto OTP disponible al cambiar a autenticación OTP (<code>34337</code>).</li>
+      <li>Corrección de alineación de botones Passkey y certificado de usuario en páginas sin contraseña con mensaje del día (<code>35555</code>).</li>
+      <li>Corrección en validación de atributos personalizados SMS en el User Portal para evitar validar teléfonos como correos electrónicos (<code>36016</code>).</li>
+      <li>Truncamiento de nombres largos de organización en la pantalla de selección para ajustarlos a sus botones (<code>36617</code>).</li>
+      <li>Corrección de verificación de contacto SMS OTP cuando el número es válido y hay créditos SMS disponibles (<code>41309</code>).</li>
+      <li>Coincidencia exacta y sensible a mayúsculas/minúsculas en respuestas KBA cuando <em>Inexact Match Allowed</em> está deshabilitado (<code>43120</code>).</li>
+      <li>Manejo de caracteres Unicode de 4 bytes no soportados en búsquedas de usuario devolviendo "usuario no encontrado" en lugar de error de servidor (<code>43187</code>).</li>
+      <li>Uso correcto de contraseña con nombre predeterminada cuando el usuario tiene también una contraseña predeterminada heredada (<code>43188</code>).</li>
+      <li>Corrección de error de navegador en página de verificación para usuarios importados con autenticador bloqueado y sin token (<code>43458</code>).</li>
+      <li>Prevención de errores de traducción faltante en mensajes de auditoría dentro de actividad del User Portal (<code>43480</code>).</li>
+      <li>Desambiguación de mosaicos de aplicaciones SAML relay con el mismo nombre incluyendo el nombre de la aplicación (<code>43551</code>).</li>
+      <li>Corrección de autenticación móvil Passkey con 1Password cuando se requiere verificación de usuario y la comprobación de presencia está deshabilitada (<code>43629</code>).</li>
+    </ul>
+
+    <h3 id="sec-idaas-548-fixes-audit">Auditoría, Reportes y Webhooks</h3>
+    <ul>
+      <li>Corrección de enlaces de sujeto de auditoría para eventos de activación de tokens generados por sincronización con Microsoft Entra ID (<code>29809</code>).</li>
+      <li>Nuevo evento de auditoría de notificación Token Push enviada y nuevos webhooks <code>tokenpush.notification.sent</code> y <code>tokenpush.notification.failed</code> para monitoreo externo (<code>41677</code>).</li>
+      <li>Comparación legible de cambios en atributos JSON dentro de detalles de eventos de auditoría, incluidos ajustes de relying party Passkey/FIDO2 (<code>39785</code>, <code>42616</code>).</li>
+      <li>Corrección en exportaciones PDF de Grid, incluyendo renderizado del logotipo del suscriptor y escape de caracteres especiales (<code>43005</code>).</li>
+      <li>Corrección de superposición entre el botón de copia JSON y la barra de desplazamiento vertical en detalles de reportes de auditoría (<code>43053</code>).</li>
+    </ul>
+
+    <h3 id="sec-idaas-548-fixes-admin">Administración, Políticas y Operaciones Masivas</h3>
+    <ul>
+      <li>Corrección de selección predeterminada de atributos de usuario y claims al habilitar autenticación editando un Identity Provider (<code>32480</code>).</li>
+      <li>Indicador de campo obligatorio en Scopes al configurar un Identity Provider genérico sin usar Fetch (<code>33335</code>).</li>
+      <li>Ordenamiento consistente en listas de definiciones de Smart Credential en páginas de administración, registro y autenticadores (<code>35908</code>).</li>
+      <li>Mejora en eliminación de operaciones masivas para refrescar la página y mostrar un único error si la operación ya fue eliminada (<code>36646</code>).</li>
+      <li>Corrección de alineación de casilla Smart Login en diálogo de derechos de proveedor de servicios (<code>37289</code>).</li>
+      <li>Corrección en edición de certificados de SAML Identity Provider para limpiar el nombre de archivo mostrado al eliminar un certificado (<code>37964</code>).</li>
+      <li>Corrección de colores de iconos de estado de gateway para coincidir con la leyenda en aplicaciones RADIUS e IdentityGuard (<code>38999</code>).</li>
+      <li>Corrección de navegación hacia la página de agregar política de grupo cuando la URL contiene barra diagonal final (<code>39325</code>).</li>
+      <li>Corrección en detección de cambios al editar aplicaciones de Administration API para deshabilitar Guardar si se revierten los valores originales (<code>39634</code>).</li>
+      <li>Habilitación para guardar nuevas aplicaciones SAML ADP o SAML Air sin modificar previamente campos con valores predeterminados (<code>40426</code>).</li>
+      <li>Ordenamiento consistente en grupos externos mapeados (<code>40975</code>).</li>
+      <li>Corrección de color en casillas parcialmente seleccionadas en configuración de notificaciones de usuario (<code>41266</code>).</li>
+      <li>Mensaje de resultado en el diálogo Verify User cuando el usuario responde con "Concern" a una solicitud Token Push (<code>41275</code>).</li>
+      <li>Habilitación para agregar contraseña con nombre a un usuario cuando está activa por política de grupo aunque esté deshabilitada en política global (<code>41724</code>).</li>
+      <li>Inclusión de columna de alias en operaciones masivas Import users y Set users (reemplaza alias existentes al actualizar con Set users) (<code>41783</code>).</li>
+      <li>Mejora de carga de listas Passkey/FIDO2 en portal de administración mediante consultas asíncronas (<code>41826</code>).</li>
+      <li>Corrección del título de la página Add Bulk Operation para mostrar la acción seleccionada en lugar de "Bulk Import" (<code>42145</code>).</li>
+      <li>Eliminación del ajuste innecesario de delimitador de archivo en verificaciones masivas de usuarios de una sola columna (<code>42266</code>).</li>
+      <li>Deshabilitación de acciones sobre filas seleccionadas mientras cargan resultados de tablas asíncronas (<code>43196</code>).</li>
+      <li>Actualización del script de actualización de Enterprise Service Gateway 5.48 para resolver conflictos con paquetes instalados del sistema operativo (<code>43214</code>).</li>
+      <li>Corrección de actualización de variable Soft Token App Name en plantillas de correo para localización coreana (<code>43238</code>).</li>
+      <li>Corrección en importación masiva de usuarios con autenticadores bloqueados para mostrar la contraseña como autenticador disponible para desbloquear (<code>43342</code>).</li>
+      <li>Corrección en detalles de Google Authenticator para ocultar autenticadores eliminados e incluir edición de etiqueta en activos (<code>43357</code>, <code>43358</code>).</li>
+      <li>Corrección de mensajes de error localizados faltantes al habilitar servicio SIEM en gateway inactivo (<code>43394</code>), al fallar creación de tenant por tipo inválido (<code>43459</code>) y en Verify User cuando el usuario no tiene autenticadores permitidos (<code>43596</code>).</li>
+      <li>Corrección de error en portal de administración al agregar un valor a la lista de bloqueo de contraseñas (<code>43606</code>).</li>
+      <li>Corrección de localización de Webhooks en búsqueda de menú del portal de administración (<code>43656</code>) y eliminación de resultado inválido Web Services en cuentas de autenticación (<code>43658</code>).</li>
+    </ul>
+  </div>
+
+</div>
+</body>
+</html>

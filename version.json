@@ -1,14 +1,15 @@
 {
   "appName": "IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise",
   "version": "v3.19.0",
-  "build": 629,
+  "build": 630,
   "releaseChannel": "Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)",
   "gitCommit": "ENTERPRISE-GOVERNANCE-3190",
   "gitBranch": "main",
-  "buildDate": "2026-12-11 15:00",
+  "buildDate": "2026-12-11 16:00",
   "engineer": "Tomás Acosta",
   "organization": "IT Servicios de Venezuela, S.A.",
   "features": [
+    "Incorporación Oficial Entrust IDaaS Release 5.48 (Manual HTML Completo con Calendario Regional Dic-2026, Matriz de Impacto IE11/Edge Legacy/OIDC/ESG/Client Secret, Novedades FAPI 2.0/Biometría Facial/Passkey/Account Recovery/Soft Token Sync/Heartbeat, APIs REST & Webhooks y Listado Completo de Correcciones, Acceso Rápido en Base de Conocimiento, Reglas KB 5.48 y Reindexado Full-Text Copilot)",
     "Gobernanza Enterprise, Top Stack Traces Tomcat, Histórico de Auditorías y Paquete Entrega 1-Clic v3.19.0 (Agrupamiento determinista Top 10 excepciones Java/catalina.out por innermost Caused by y primer frame aplicativo con botón TrustedCare y tabla Sección 8, Comparativa Histórica persistente de Snapshots Base vs Live con deltas KPI/códigos y Sección 1B C-Level sin emojis, Control de Acceso Login HMAC-SHA256 + PBKDF2-SHA256 120k + RBAC admin/specialist/viewer + Bitácora Inmutable ISO 27001/SUDEBAN + Script HTTPS Reverse Proxy Nginx TLS 1.2/1.3, y Exportador Ejecutivo .ZIP en 1 Clic con Informe HTML + Bloqueados + Sin Prefijo 5205003 + StackTraces + MANIFEST_SHA256.txt)",
     "Paridad Total, Cero Contradicciones y Orden Ejecutivo PDF v3.18.1 (Recálculo incondicional de loadedFiles/catalina.out en migraciones SQLite, paridad exacta failCount en TOMCAT_THREAD_POOL, unificación AUD Críticos incluyendo AUD5106+AUD161, eliminación de etiquetas 'fallos' en eventos INFO, catálogo exacto 5206001/5205080/5203016/5203017 y sanitización anti-sangrado en extractor HTML/PDF + KB, orden C-Level con Multi-Servidor y Roadmap en págs. 2-3, numeración continua 1-10, badges sin emojis ni recorte de usuarios, nota automática de ventana activa, aislamiento de Nodo Crítico F5/ADC, bandera roja AUD5106/AUD160 en Fase I y auditoría de buses integradores 5203017/5205003)",
     "Telemetría Operativa y Auditoría Cruzada v3.18.0 (Orden Cronológico Multi-Nodo de Bloqueos Activos vs Recuperados y Reconciliación Exacta Censo CSV vs Dictamen PDF, Exclusión JdbcCardRepository 0-Fallos en Matriz Crítica Sección 3, Recomendaciones Dedicadas AUD5106 Licencia Soft Token y AUD160 Keystore X.509, Anonimización PII GDPR/SUDEBAN Interactivo + PDF/Markdown/Excel/CSV, Latencia Real por Hilo AVG/p50/p95/p99/MAX + Correlación Tomcat ThreadPool, Separación Consola Admin Puerto 8444 vs API Canales 8443, Detector Anomalías SOC Ráfagas 1h/5m Multi-IP, y Dashboard por Canal Integrador catalogo_canales con Aislamiento 5205003 Sin Prefijo)",
