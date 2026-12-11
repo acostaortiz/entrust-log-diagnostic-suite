@@ -13,6 +13,8 @@
     lastComparison: null,
     lastFm: null,
     fetchPatched: false,
+    listenersBound: false,
+    exportingZip: false,
   };
 
   function esc(s) {
@@ -31,7 +33,22 @@
 
   function getActiveClientName() {
     try {
-      return window.appState?.activeClient?.name || '';
+      const profName = (typeof window.getActiveClientProfileGlobal === 'function')
+        ? (window.getActiveClientProfileGlobal()?.name || '')
+        : '';
+      if (profName) return String(profName).trim();
+
+      const streamClient = window.appState?.globalStreamMetrics?.client || '';
+      if (streamClient) return String(streamClient).trim();
+
+      const sel = document.getElementById('active-client-session-select');
+      if (sel && sel.selectedIndex >= 0) {
+        const opt = sel.options[sel.selectedIndex];
+        const rawTxt = (opt?.textContent || '').replace(/\s*\(Release[^)]*\)\s*$/i, '').trim();
+        if (rawTxt && !/^general$/i.test(rawTxt)) return rawTxt;
+      }
+
+      return String(window.appState?.activeClient?.name || '').trim();
     } catch (_) {
       return '';
     }
@@ -66,16 +83,17 @@
     if (!el) {
       el = document.createElement('div');
       el.id = 'v319-floating-toast';
-      el.style.cssText = 'position:fixed;bottom:22px;right:22px;z-index:10050;padding:10px 16px;border-radius:8px;font-size:0.84rem;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,0.35);transition:opacity 0.25s;max-width:440px;';
+      el.style.cssText = 'position:fixed;bottom:22px;right:22px;z-index:999999;padding:10px 16px;border-radius:8px;font-size:0.84rem;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,0.45);transition:opacity 0.25s;max-width:460px;';
       document.body.appendChild(el);
     }
+    el.style.zIndex = '999999';
     el.style.background = isError ? '#991b1b' : '#0a3d6d';
     el.style.color = '#fff';
     el.style.border = isError ? '1px solid #f87171' : '1px solid #38bdf8';
     el.style.opacity = '1';
     el.textContent = msg;
     clearTimeout(el._timer);
-    el._timer = setTimeout(() => { el.style.opacity = '0'; }, 4000);
+    el._timer = setTimeout(() => { el.style.opacity = '0'; }, isError ? 7000 : 4500);
   }
 
   // =========================================================================
@@ -433,6 +451,17 @@
   // 3. PAQUETE DE ENTREGA AL CLIENTE EN 1 CLIC (.ZIP EJECUTIVO SHA-256)
   // =========================================================================
   async function exportDeliveryZip() {
+    if (v319State.exportingZip) return;
+    v319State.exportingZip = true;
+
+    document.getElementById('dropdown-export')?.classList.remove('open');
+    const modalZipBtn = document.getElementById('btn-download-delivery-zip');
+    const origModalBtnHtml = modalZipBtn ? modalZipBtn.innerHTML : '';
+    if (modalZipBtn) {
+      modalZipBtn.disabled = true;
+      modalZipBtn.textContent = '⏳ Empaquetando .ZIP...';
+    }
+
     showToast('Generando Paquete de Entrega Ejecutivo (.ZIP + SHA-256)...');
     try {
       const reportEl = document.getElementById('exec-report-document');
@@ -440,26 +469,40 @@
       if (reportEl && reportEl.innerHTML && reportEl.innerHTML.trim().length > 100) {
         reportHtml = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Informe Ejecutivo Entrust</title><style>body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#0f172a;margin:20px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #cbd5e1;padding:6px;}</style></head><body>${reportEl.outerHTML}</body></html>`;
       }
+      const piiActive = isPiiEnabled();
       const res = await fetch('/api/export-delivery-zip', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           client: getActiveClientName(),
-          maskPii: isPiiEnabled(),
+          maskPii: piiActive,
+          reportHtmlAlreadyMasked: piiActive,
           snapshotBaseId: v319State.lastComparison?.base?.id || '',
           reportHtml,
         }),
       });
+      const cType = (res.headers.get('Content-Type') || '').toLowerCase();
       if (!res.ok) {
         let msg = `HTTP ${res.status}`;
         try {
           const errJson = await res.json();
           msg = errJson.error || msg;
         } catch (_) {}
+        if (res.status === 404 && /Endpoint POST no encontrado/i.test(msg)) {
+          msg = 'El backend server.py en memoria es anterior a v3.19.0. Reinicie logdiagnostix.service en Ubuntu.';
+        }
         showToast(msg, true);
         return;
       }
+      if (!cType.includes('zip') && !cType.includes('octet-stream')) {
+        showToast(`Respuesta inesperada del servidor (${cType || 'sin Content-Type'}): verifique versión de server.py.`, true);
+        return;
+      }
       const blob = await res.blob();
+      if (!blob || blob.size < 22) {
+        showToast('El archivo .ZIP generado resultó vacío.', true);
+        return;
+      }
       const disp = res.headers.get('Content-Disposition') || '';
       const m = disp.match(/filename="?([^"]+)"?/i);
       const filename = m ? m[1] : `Paquete_Entrega_Entrust_${new Date().toISOString().slice(0, 10)}.zip`;
@@ -467,15 +510,22 @@
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;
+      a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
       setTimeout(() => {
         URL.revokeObjectURL(url);
         a.remove();
-      }, 1500);
-      showToast(`Paquete .ZIP descargado (${filename}).`);
+      }, 60000);
+      showToast(`Paquete .ZIP descargado (${filename} — ${(blob.size / 1024).toFixed(1)} KB).`);
     } catch (e) {
       showToast(`Error exportando paquete .ZIP: ${e.message}`, true);
+    } finally {
+      v319State.exportingZip = false;
+      if (modalZipBtn) {
+        modalZipBtn.disabled = false;
+        modalZipBtn.innerHTML = origModalBtnHtml || '📦 Paquete (.ZIP)';
+      }
     }
   }
 
@@ -584,35 +634,12 @@
     }
   }
 
-  async function initAuthAndGovernance() {
-    if (!v319State.fetchPatched && typeof window.fetch === 'function') {
-      v319State.fetchPatched = true;
-      const origFetch = window.fetch.bind(window);
-      window.fetch = async function (...args) {
-        const res = await origFetch(...args);
-        const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-        if (res && res.status === 401 && url.includes('/api/') && !url.includes('/api/auth/')) {
-          v319State.authenticated = false;
-          updateAuthHeaderBadge();
-          openLoginModal('Su sesión expiró o requiere autenticación para continuar.');
-        }
-        return res;
-      };
-    }
+  function bindStaticListenersOnce() {
+    if (v319State.listenersBound) return;
+    v319State.listenersBound = true;
 
-    try {
-      const res = await fetch('/api/auth/status');
-      if (res.ok) {
-        const data = await res.json();
-        v319State.authEnabled = Boolean(data.authEnabled);
-        v319State.authenticated = Boolean(data.authenticated);
-        v319State.user = data.user || null;
-        updateAuthHeaderBadge();
-        if (v319State.authEnabled && !v319State.authenticated) {
-          openLoginModal('Autenticación obligatoria habilitada en el servidor.');
-        }
-      }
-    } catch (_) {}
+    document.getElementById('btn-export-delivery-zip')?.addEventListener('click', exportDeliveryZip);
+    document.getElementById('btn-download-delivery-zip')?.addEventListener('click', exportDeliveryZip);
 
     document.getElementById('btn-auth-session')?.addEventListener('click', () => openLoginModal(''));
     document.getElementById('btn-close-auth-login-modal')?.addEventListener('click', () => {
@@ -701,10 +728,39 @@
       refreshSecurityRbacModalData();
     });
     document.getElementById('btn-refresh-audit-log')?.addEventListener('click', refreshSecurityRbacModalData);
+  }
 
-    // Enlaces 1-clic Paquete de Entrega (.ZIP)
-    document.getElementById('btn-export-delivery-zip')?.addEventListener('click', exportDeliveryZip);
-    document.getElementById('btn-download-delivery-zip')?.addEventListener('click', exportDeliveryZip);
+  async function initAuthAndGovernance() {
+    bindStaticListenersOnce();
+
+    if (!v319State.fetchPatched && typeof window.fetch === 'function') {
+      v319State.fetchPatched = true;
+      const origFetch = window.fetch.bind(window);
+      window.fetch = async function (...args) {
+        const res = await origFetch(...args);
+        const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
+        if (res && res.status === 401 && url.includes('/api/') && !url.includes('/api/auth/')) {
+          v319State.authenticated = false;
+          updateAuthHeaderBadge();
+          openLoginModal('Su sesión expiró o requiere autenticación para continuar.');
+        }
+        return res;
+      };
+    }
+
+    try {
+      const res = await fetch('/api/auth/status');
+      if (res.ok) {
+        const data = await res.json();
+        v319State.authEnabled = Boolean(data.authEnabled);
+        v319State.authenticated = Boolean(data.authenticated);
+        v319State.user = data.user || null;
+        updateAuthHeaderBadge();
+        if (v319State.authEnabled && !v319State.authenticated) {
+          openLoginModal('Autenticación obligatoria habilitada en el servidor.');
+        }
+      }
+    } catch (_) {}
 
     await refreshAuditSnapshots(true);
   }

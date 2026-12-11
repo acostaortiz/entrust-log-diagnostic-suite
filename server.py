@@ -12,6 +12,7 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import gzip
 import zipfile
@@ -4192,6 +4193,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_export_errors(query)
         elif path == '/api/export-logs-csv':
             self.handle_export_logs_csv(query)
+        elif path == '/api/export-delivery-zip':
+            self.handle_export_delivery_zip(query=query)
         elif path == '/api/forensic-matrix':
             self.handle_forensic_matrix(query)
         elif path == '/api/user-pattern-detail':
@@ -7668,36 +7671,66 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             f"<tbody>{stack_rows_html}</tbody></table></body></html>"
         )
 
-    def handle_export_delivery_zip(self):
+    def _fallback_latest_audit_db(self):
         try:
-            body = self._read_json_body()
-            client_param = (body.get('client') or '').strip() or None
-            mask_pii = bool(body.get('maskPii', False))
-            snapshot_base_id = (body.get('snapshotBaseId') or '').strip()
-            passed_html = body.get('reportHtml')
+            candidates = []
+            for entry in os.scandir(DATA_DIR):
+                if entry.is_file() and entry.name.endswith('_audit.db') and entry.stat().st_size > 0:
+                    candidates.append((entry.stat().st_mtime, entry.path))
+            if candidates:
+                candidates.sort(reverse=True)
+                return candidates[0][1]
+        except Exception:
+            pass
+        return None
+
+    def handle_export_delivery_zip(self, query=None):
+        try:
+            if query is not None:
+                client_param = (query.get('client', [''])[0] or '').strip() or None
+                mask_pii = (query.get('maskPii', ['0'])[0] or '') in ('1', 'true', 'yes')
+                snapshot_base_id = (query.get('snapshotBaseId', [''])[0] or '').strip()
+                passed_html = None
+                html_already_masked = False
+            else:
+                body = self._read_json_body()
+                client_param = (body.get('client') or '').strip() or None
+                mask_pii = bool(body.get('maskPii', False))
+                snapshot_base_id = (body.get('snapshotBaseId') or '').strip()
+                passed_html = body.get('reportHtml')
+                html_already_masked = bool(body.get('reportHtmlAlreadyMasked', False))
 
             db = resolve_client_db(client_param)
             if not db or not os.path.exists(db):
-                self.send_json({'error': 'No hay sesión SQLite indexada para generar paquete de entrega.'}, status=404)
+                db = self._fallback_latest_audit_db()
+            if not db or not os.path.exists(db):
+                self.send_json({'error': 'No hay sesión SQLite indexada para generar paquete de entrega. Cargue o seleccione un cliente primero.'}, status=404)
                 return
 
-            status_code, fm = self._compute_forensic_matrix_payload(client_param=client_param, refresh=False)
+            stats_obj = self._load_stats_json_from_db(db)
+            eff_client_for_fm = client_param or stats_obj.get('client') or os.path.basename(db).replace('_audit.db', '')
+            status_code, fm = self._compute_forensic_matrix_payload(client_param=eff_client_for_fm, refresh=False)
             if status_code != 200 or not isinstance(fm, dict) or fm.get('status') == 'empty':
                 self.send_json({'error': 'No hay datos forenses disponibles para empaquetar.'}, status=400)
                 return
 
-            stats_obj = self._load_stats_json_from_db(db)
             eff_client = client_param or stats_obj.get('client') or os.path.basename(db).replace('_audit.db', '')
             slug = get_client_slug(eff_client)
             date_tag = time.strftime('%Y-%m-%d')
 
+            # Único escaneo SQLite (2x más rápido en sesiones de millones de registros)
             conn = sqlite3.connect(db, timeout=30.0)
             cur = conn.cursor()
-            locked_users = aggregate_sqlite_users(cur, outcome_filter='locked')
-            unprefixed_users = aggregate_sqlite_users(cur, outcome_filter='no_prefix')
+            all_users = aggregate_sqlite_users(cur, outcome_filter='all')
             conn.close()
 
-            # Unificar cuentas sin prefijo que también hayan disparado 5205003
+            locked_users = [u for u in all_users if u.get('isLocked')]
+            unprefixed_users = [
+                u for u in all_users
+                if '/' not in str(u.get('user') or '')
+                and not re.match(r'^(?:user_mele|miapro|bmapiuser\d*)$', str(u.get('user') or ''), re.I)
+            ]
+
             seen_unpref = {u['user'] for u in unprefixed_users}
             for u in (fm.get('usersList') or []):
                 uname = str(u.get('user') or '')
@@ -7776,7 +7809,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             # 4. Informe HTML Ejecutivo
             if isinstance(passed_html, str) and len(passed_html.strip()) >= 120:
-                html_text = mask_pii_text(passed_html) if mask_pii else passed_html
+                html_text = passed_html if (not mask_pii or html_already_masked) else mask_pii_text(passed_html)
             else:
                 html_text = self._build_fallback_executive_html(eff_client, fm, stats_obj, comp_data, mask_pii)
             bytes_html = html_text.encode('utf-8')
@@ -7837,10 +7870,13 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header('Content-Disposition', f'attachment; filename="{zip_name}"')
             self.send_header('Content-Length', str(len(zip_bytes)))
             self.send_header('X-Manifest-Files', str(len(files_map) + 1))
+            self.send_header('Cache-Control', 'no-store')
             self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Access-Control-Expose-Headers', 'Content-Disposition, X-Manifest-Files')
             self.end_headers()
             self.wfile.write(zip_bytes)
         except Exception as e:
+            traceback.print_exc()
             self.send_json({'error': str(e), 'status': 'error'}, status=500)
 
     def send_json(self, data, status=200, extra_headers=None):
