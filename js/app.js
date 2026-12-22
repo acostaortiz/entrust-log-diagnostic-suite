@@ -658,6 +658,65 @@ document.addEventListener('DOMContentLoaded', () => {
     ];
   }
 
+  function stripNodeIcon(name) {
+    return String(name || '').replace(/^(?:🖥️\s*|☁️\s*)/, '').trim();
+  }
+
+  function isGenericPlaceholderNode(name) {
+    const clean = stripNodeIcon(name);
+    if (!clean) return false;
+    return /^(?:Servidor (?:Primario|Secundario)(?:\s*\([^)]*\))?|Servidor 1(?:\s*\(Primario\))?|IDaaS Cloud \(Pipeline\)|IdentityGuard OnPremise \(Sync\))$/i.test(clean);
+  }
+
+  function formatNodeDisplayName(rawName) {
+    const clean = stripNodeIcon(rawName);
+    if (!clean) return '';
+    return (/^https?:\/\//i.test(clean) || /trustedauth|idaas|cloud/i.test(clean))
+      ? ('☁️ ' + clean)
+      : ('🖥️ ' + clean);
+  }
+
+  function buildEffectiveClientNodes({ includeFileTags = true, keepPlaceholderFileTags = false } = {}) {
+    const savedServers = Object.keys(state.activeClientConfig?.servers || {}).map(stripNodeIcon).filter(Boolean);
+    const baseAvailNodes = getClientAvailableNodes();
+    const files = Array.isArray(state.loadedFiles) ? state.loadedFiles : [];
+    const fileTagSet = new Set(
+      files.map(f => stripNodeIcon(f.serverTag || f.nodeName || '')).filter(Boolean).map(s => s.toLowerCase())
+    );
+    const hasRealServers = savedServers.some(s => !isGenericPlaceholderNode(s))
+      || baseAvailNodes.some(n => !isGenericPlaceholderNode(n.name))
+      || files.some(f => f.serverTag && !isGenericPlaceholderNode(f.serverTag));
+
+    const effectiveMap = new Map();
+    const addNode = (rawName, preferredKey) => {
+      const cleanTag = stripNodeIcon(rawName);
+      if (!cleanTag) return;
+      const lower = cleanTag.toLowerCase();
+      if (hasRealServers && isGenericPlaceholderNode(cleanTag)) {
+        if (!(keepPlaceholderFileTags && fileTagSet.has(lower))) return;
+      }
+      if (!effectiveMap.has(lower)) {
+        effectiveMap.set(lower, {
+          key: preferredKey || ('srv_' + lower.replace(/[^a-z0-9]+/g, '_')),
+          name: formatNodeDisplayName(cleanTag),
+          cleanTag
+        });
+      }
+    };
+
+    savedServers.forEach(s => addNode(s, 'srv_' + s.toLowerCase().replace(/[^a-z0-9]+/g, '_')));
+    baseAvailNodes.forEach(n => addNode(n.name, n.key));
+    if (includeFileTags) {
+      files.forEach(f => {
+        const raw = f.serverTag || f.nodeName || '';
+        const cleanTag = stripNodeIcon(raw);
+        if (!cleanTag) return;
+        addNode(cleanTag, f.nodeKey || ('srv_' + cleanTag.toLowerCase().replace(/[^a-z0-9]+/g, '_')));
+      });
+    }
+    return Array.from(effectiveMap.values());
+  }
+
   function renderRegisteredClientsList() {
     const listContainer = document.getElementById('registered-clients-list');
     if (!listContainer) return;
@@ -891,17 +950,27 @@ document.addEventListener('DOMContentLoaded', () => {
   function populateClientConfigServerSelector() {
     const sel = document.getElementById('client-config-server-select');
     if (!sel) return;
-    const prev = sel.value;
-    const savedServers = Object.keys(state.activeClientConfig?.servers || {});
-    const fileServers = (state.loadedFiles || []).map(f => (f.serverTag || '').replace(/^🖥️\s*/, '').trim()).filter(Boolean);
-    const clientNodes = getClientAvailableNodes().map(n => n.name.replace(/^🖥️\s*/, '').replace(/^☁️\s*/, '').trim()).filter(Boolean);
-    const realNodes = Array.from(new Set([...savedServers, ...fileServers, ...clientNodes]))
-      .filter(s => savedServers.length + fileServers.length === 0 || !/^Servidor (Primario|Secundario)/i.test(s));
-    const list = realNodes.length ? realNodes : ['Servidor 1 (Primario)'];
-    sel.innerHTML = list.map(s => `<option value="${escapeHtml(s)}">🖥️ ${escapeHtml(s)}</option>`).join('') +
+    const prev = stripNodeIcon(sel.value);
+    const savedServers = Object.keys(state.activeClientConfig?.servers || {}).map(stripNodeIcon).filter(Boolean);
+    const fileServers = (state.loadedFiles || []).map(f => stripNodeIcon(f.serverTag || f.nodeName || '')).filter(Boolean);
+    const clientNodes = getClientAvailableNodes().map(n => stripNodeIcon(n.name)).filter(Boolean);
+    const hasReal = savedServers.some(s => !isGenericPlaceholderNode(s))
+      || fileServers.some(s => !isGenericPlaceholderNode(s))
+      || clientNodes.some(s => !isGenericPlaceholderNode(s));
+    const dedupMap = new Map();
+    [...savedServers, ...fileServers, ...clientNodes].forEach(s => {
+      const clean = stripNodeIcon(s);
+      if (!clean) return;
+      if (hasReal && isGenericPlaceholderNode(clean)) return;
+      const lower = clean.toLowerCase();
+      if (!dedupMap.has(lower)) dedupMap.set(lower, clean);
+    });
+    const list = dedupMap.size > 0 ? Array.from(dedupMap.values()) : ['Servidor 1 (Primario)'];
+    sel.innerHTML = list.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(formatNodeDisplayName(s))}</option>`).join('') +
       '<option value="__CUSTOM__">➕ Registrar otro servidor...</option>';
-    if (prev && prev !== '__CUSTOM__' && list.includes(prev)) {
-      sel.value = prev;
+    const matchedPrev = prev && prev !== '__CUSTOM__' ? list.find(s => s.toLowerCase() === prev.toLowerCase()) : '';
+    if (matchedPrev) {
+      sel.value = matchedPrev;
     } else if (sel.options.length > 1) {
       sel.selectedIndex = 0;
     }
@@ -1712,11 +1781,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 634,
+    build: 635,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-22 14:35',
+    buildDate: '2026-12-22 15:30',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -10520,30 +10589,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
     const files = state.loadedFiles || [];
     const client = getActiveClientProfile();
-    const savedServers = Object.keys(state.activeClientConfig?.servers || {});
-    const baseAvailNodes = getClientAvailableNodes();
-    const hasRealServers = savedServers.length > 0 ||
-      files.some(f => f.serverTag && !/^Servidor (Primario|Secundario)/i.test(f.serverTag)) ||
-      baseAvailNodes.some(n => !/^🖥️\s*Servidor (Primario|Secundario)/i.test(n.name));
-
-    const effectiveNodesMap = new Map();
-    savedServers.forEach(s => {
-      const nm = s.startsWith('🖥️') ? s : '🖥️ ' + s;
-      effectiveNodesMap.set(nm, { key: 'srv_' + s.toLowerCase().replace(/[^a-z0-9]+/g, '_'), name: nm });
-    });
-    baseAvailNodes.forEach(n => {
-      if (hasRealServers && /^🖥️\s*Servidor (Primario|Secundario)/i.test(n.name)) return;
-      if (!effectiveNodesMap.has(n.name)) effectiveNodesMap.set(n.name, n);
-    });
-    files.forEach(f => {
-      const nm = f.serverTag ? (f.serverTag.startsWith('🖥️') ? f.serverTag : '🖥️ ' + f.serverTag) : (f.nodeName || '🖥️ Servidor 1');
-      if (hasRealServers && /^🖥️\s*Servidor (Primario|Secundario)/i.test(nm)) return;
-      const k = f.nodeKey || ('srv_' + nm.toLowerCase().replace(/[^a-z0-9]+/g, '_'));
-      if (!effectiveNodesMap.has(nm)) {
-        effectiveNodesMap.set(nm, { key: k, name: nm });
-      }
-    });
-    const availNodes = Array.from(effectiveNodesMap.values());
+    const targetNodes = buildEffectiveClientNodes({ includeFileTags: true, keepPlaceholderFileTags: false });
 
     if (badgeCount) badgeCount.textContent = `${files.length} archivo(s)`;
 
@@ -10553,15 +10599,17 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       return;
     }
 
-    // Agrupar por Servidor/Nodo
+    // Agrupar por Servidor/Nodo normalizando icono/mayúsculas para evitar duplicados visuales
     const groupsMap = new Map();
     let totalLogsInFiles = 0;
     files.forEach((f, idx) => {
-      const label = f.serverTag ? (f.serverTag.startsWith('🖥️') ? f.serverTag : '🖥️ ' + f.serverTag) : (f.nodeName || '🖥️ Servidor 1');
-      if (!groupsMap.has(label)) {
-        groupsMap.set(label, { label, items: [], totalBytes: 0, totalLogs: 0 });
+      const cleanTag = stripNodeIcon(f.serverTag || f.nodeName || 'Servidor 1') || 'Servidor 1';
+      const cleanKey = cleanTag.toLowerCase();
+      const label = formatNodeDisplayName(cleanTag);
+      if (!groupsMap.has(cleanKey)) {
+        groupsMap.set(cleanKey, { cleanKey, cleanTag, label, items: [], totalBytes: 0, totalLogs: 0 });
       }
-      const g = groupsMap.get(label);
+      const g = groupsMap.get(cleanKey);
       g.items.push({ f, idx });
       g.totalBytes += (f.size || 0);
       g.totalLogs += (f.count || 0);
@@ -10573,7 +10621,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       summaryText.textContent = `${nodeSummaryArr.join(' | ')} (Total: ${totalLogsInFiles.toLocaleString()} logs)`;
     }
 
-    const batchNodeOptions = availNodes.map(n =>
+    const batchNodeOptions = targetNodes.map(n =>
       `<option value="${escapeHtml(n.key)}">${escapeHtml(n.name)}</option>`
     ).join('');
 
@@ -10584,12 +10632,12 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
     let gIdx = 0;
     groupsMap.forEach((group) => {
-      const nodeIndex = availNodes.findIndex(n => n.name === group.label);
+      const nodeIndex = targetNodes.findIndex(n => n.cleanTag.toLowerCase() === group.cleanKey);
       const accent = colors[(nodeIndex >= 0 ? nodeIndex : gIdx) % colors.length];
       const isOpen = !!expandedMap[group.label];
       const totalMb = group.totalBytes > 0 ? `${(group.totalBytes / (1024 * 1024)).toFixed(1)} MB` : 'Muestra';
       const safeLabelAttr = escapeHtml(group.label).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-      const rawServerTag = group.items[0]?.f?.serverTag || group.label.replace(/^(?:🖥️\s*|☁️\s*)/, '').trim();
+      const rawServerTag = stripNodeIcon(group.items[0]?.f?.serverTag || group.cleanTag) || group.cleanTag;
       const safeRawTagAttr = escapeHtml(rawServerTag.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 
       // Orden natural por nombre + rotación (.log, .log.1, .log.2...)
@@ -10612,11 +10660,16 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
           </div>`;
 
       if (isOpen) {
+        const isGroupInTargets = targetNodes.some(n => n.cleanTag.toLowerCase() === group.cleanKey);
         const rowsHtml = sortedItems.map(({ f, idx }) => {
           const sizeMb = f.size > 0 ? (f.size / (1024 * 1024)).toFixed(1) + ' MB' : 'Muestra';
           const dateTag = f.dateSpan || (f.firstTs ? String(f.firstTs).slice(0, 10) : '');
-          const optionsHtml = availNodes.map(n =>
-            `<option value="${escapeHtml(n.key)}" ${n.name === group.label ? 'selected' : ''}>${escapeHtml(n.name)}</option>`
+          const curKey = f.nodeKey || ('srv_' + group.cleanKey.replace(/[^a-z0-9]+/g, '_'));
+          const curActualOpt = !isGroupInTargets
+            ? `<option value="${escapeHtml(curKey)}" selected>${escapeHtml(group.label)} (actual)</option>`
+            : '';
+          const optionsHtml = curActualOpt + targetNodes.map(n =>
+            `<option value="${escapeHtml(n.key)}" ${n.cleanTag.toLowerCase() === group.cleanKey ? 'selected' : ''}>${escapeHtml(n.name)}</option>`
           ).join('');
           return `
             <tr style="border-top:1px solid var(--border-color);">
@@ -10779,13 +10832,29 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     }
   }
 
-  window.changeFileNodeGlobal = function(fileRef, targetNodeKey, skipPersist = false) {
+  function resolveTargetNodeMeta(targetNodeKey, fallbackLabel = '') {
+    const effectiveNodes = buildEffectiveClientNodes({ includeFileTags: true, keepPlaceholderFileTags: true });
+    const normTarget = stripNodeIcon(targetNodeKey);
+    const normTargetLower = normTarget.toLowerCase();
+    const match = effectiveNodes.find(n =>
+      n.key === targetNodeKey
+      || n.cleanTag === normTarget
+      || n.cleanTag.toLowerCase() === normTargetLower
+    );
+    const rawName = match
+      ? match.cleanTag
+      : (stripNodeIcon(fallbackLabel) || normTarget);
+    const cleanTag = stripNodeIcon(rawName);
+    const targetName = formatNodeDisplayName(cleanTag);
+    const resolvedKey = match ? match.key : targetNodeKey;
+    return { key: resolvedKey, name: targetName, cleanTag };
+  }
+
+  window.changeFileNodeGlobal = function(fileRef, targetNodeKey, skipPersist = false, fallbackLabel = '') {
     if (!state.customNodeAssignments) state.customNodeAssignments = {};
-    const availNodes = getClientAvailableNodes();
-    const matchFromAvail = availNodes.find(n => n.key === targetNodeKey);
-    const matchFromFiles = (state.loadedFiles || []).find(f => f.nodeKey === targetNodeKey);
-    const targetName = matchFromAvail ? matchFromAvail.name : (matchFromFiles ? matchFromFiles.nodeName : (targetNodeKey.startsWith('🖥️') ? targetNodeKey : `🖥️ ${targetNodeKey}`));
-    const cleanTag = targetName.replace(/^(?:🖥️\s*|☁️\s*)/, '').trim();
+    const resolved = resolveTargetNodeMeta(targetNodeKey, fallbackLabel);
+    const targetName = resolved.name;
+    const cleanTag = resolved.cleanTag;
 
     let targetFile = null;
     let resolvedIdx = -1;
@@ -10799,8 +10868,8 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
     const oldServerTag = targetFile?.serverTag;
     if (targetFile) {
-      state.customNodeAssignments[targetFile.name] = { key: targetNodeKey, name: targetName };
-      targetFile.nodeKey = targetNodeKey;
+      state.customNodeAssignments[targetFile.name] = { key: resolved.key, name: targetName };
+      targetFile.nodeKey = resolved.key;
       targetFile.nodeName = targetName;
       targetFile.serverTag = cleanTag;
     }
@@ -10815,7 +10884,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     }
 
     if (!skipPersist && resolvedIdx >= 0 && state.isServerApi) {
-      persistServerFileReassignment([resolvedIdx], targetNodeKey, targetName, cleanTag);
+      persistServerFileReassignment([resolvedIdx], resolved.key, targetName, cleanTag);
     }
 
     if (typeof populateServerFilterSelector === 'function') populateServerFilterSelector();
@@ -10840,15 +10909,14 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       .filter(idx => !isNaN(idx) && state.loadedFiles && state.loadedFiles[idx]);
     if (indices.length === 0) return;
 
-    const availNodes = getClientAvailableNodes();
-    const matchFromAvail = availNodes.find(n => n.key === targetNodeKey);
-    const matchFromFiles = (state.loadedFiles || []).find(f => f.nodeKey === targetNodeKey);
-    const targetName = matchFromAvail ? matchFromAvail.name : (matchFromFiles ? matchFromFiles.nodeName : (targetNodeKey.startsWith('🖥️') ? targetNodeKey : `🖥️ ${targetNodeKey}`));
-    const cleanTag = targetName.replace(/^(?:🖥️\s*|☁️\s*)/, '').trim();
+    const fallbackOptLabel = (selEl && selEl.selectedIndex >= 0 && selEl.options[selEl.selectedIndex])
+      ? String(selEl.options[selEl.selectedIndex].textContent || '').replace(/\s*\(actual\)\s*$/i, '').trim()
+      : '';
+    const resolved = resolveTargetNodeMeta(targetNodeKey, fallbackOptLabel);
 
-    indices.forEach(idx => window.changeFileNodeGlobal(idx, targetNodeKey, true));
+    indices.forEach(idx => window.changeFileNodeGlobal(idx, resolved.key, true, fallbackOptLabel));
     if (state.isServerApi) {
-      await persistServerFileReassignment(indices, targetNodeKey, targetName, cleanTag);
+      await persistServerFileReassignment(indices, resolved.key, resolved.name, resolved.cleanTag);
     }
   };
 
@@ -11414,26 +11482,50 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
   function populateServerFilterSelector() {
     const sel = document.getElementById('filter-server-select');
     const uploadSel = document.getElementById('upload-server-tag');
-    const savedServers = Object.keys(state.activeClientConfig?.servers || {});
-    const fileServers = (state.loadedFiles || []).map(f => (f.serverTag || '').replace(/^🖥️\s*/, '').trim()).filter(Boolean);
-    const clientNodes = getClientAvailableNodes().map(n => n.name.replace(/^🖥️\s*/, '').replace(/^☁️\s*/, '').trim()).filter(Boolean);
-    const hasReal = (savedServers.length + fileServers.length) > 0 || clientNodes.some(n => !/^Servidor (Primario|Secundario)/i.test(n));
-    const allServers = Array.from(new Set([...savedServers, ...fileServers, ...clientNodes]))
-      .filter(s => !hasReal || !/^Servidor (Primario|Secundario)/i.test(s));
+    const savedServers = Object.keys(state.activeClientConfig?.servers || {}).map(stripNodeIcon).filter(Boolean);
+    const fileServers = (state.loadedFiles || []).map(f => stripNodeIcon(f.serverTag || f.nodeName || '')).filter(Boolean);
+    const clientNodes = getClientAvailableNodes().map(n => stripNodeIcon(n.name)).filter(Boolean);
+    const hasReal = savedServers.some(s => !isGenericPlaceholderNode(s))
+      || fileServers.some(s => !isGenericPlaceholderNode(s))
+      || clientNodes.some(s => !isGenericPlaceholderNode(s));
+
+    const filterMap = new Map();
+    const uploadMap = new Map();
+    [...savedServers, ...fileServers, ...clientNodes].forEach(s => {
+      const clean = stripNodeIcon(s);
+      if (!clean) return;
+      const lower = clean.toLowerCase();
+      if (!hasReal || !isGenericPlaceholderNode(clean)) {
+        if (!uploadMap.has(lower)) uploadMap.set(lower, clean);
+        if (!filterMap.has(lower)) filterMap.set(lower, clean);
+      }
+    });
+    // Mantener etiquetas de archivos actualmente cargados en el filtro para poder aislarlos antes de reasignar
+    fileServers.forEach(s => {
+      const clean = stripNodeIcon(s);
+      if (!clean) return;
+      const lower = clean.toLowerCase();
+      if (!filterMap.has(lower)) filterMap.set(lower, clean);
+    });
+
+    const filterServers = Array.from(filterMap.values());
+    const uploadServers = Array.from(uploadMap.values());
 
     if (sel) {
-      const prev = sel.value || 'ALL';
+      const prev = stripNodeIcon(sel.value || 'ALL');
       sel.innerHTML = '<option value="ALL">🖥️ Todos los Servidores</option>' +
-        allServers.map(s => `<option value="${escapeHtml(s)}">🖥️ ${escapeHtml(s)}</option>`).join('');
-      if (allServers.includes(prev)) sel.value = prev;
+        filterServers.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(formatNodeDisplayName(s))}</option>`).join('');
+      const matchedPrev = filterServers.find(s => s.toLowerCase() === prev.toLowerCase());
+      if (matchedPrev) sel.value = matchedPrev;
     }
     if (uploadSel && uploadSel.tagName === 'SELECT') {
-      const prevUp = uploadSel.value;
-      const list = allServers.length ? allServers : ['Servidor 1 (Primario)'];
-      uploadSel.innerHTML = list.map(s => `<option value="${escapeHtml(s)}">🖥️ ${escapeHtml(s)}</option>`).join('') +
+      const prevUp = stripNodeIcon(uploadSel.value);
+      const list = uploadServers.length ? uploadServers : ['Servidor 1 (Primario)'];
+      uploadSel.innerHTML = list.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(formatNodeDisplayName(s))}</option>`).join('') +
         '<option value="__CUSTOM__">➕ Otro servidor...</option>';
-      if (prevUp && prevUp !== '__CUSTOM__' && list.includes(prevUp)) {
-        uploadSel.value = prevUp;
+      const matchedUp = prevUp && prevUp !== '__CUSTOM__' ? list.find(s => s.toLowerCase() === prevUp.toLowerCase()) : '';
+      if (matchedUp) {
+        uploadSel.value = matchedUp;
       }
     }
   }
