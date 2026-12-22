@@ -1171,7 +1171,7 @@ INVALID_USER_STOPWORDS = {
     'properties', 'repository', 'store', 'directory', 'ldap', 'ad', 'jdbc', 'sql',
     'oracle', 'db', 'table', 'column', 'row', 'blob', 'clob', 'transaction',
     'transactions', 'operation', 'operations', 'action', 'actions', 'event', 'events',
-    'audit', 'log', 'logs', 'message', 'messages', 'exception', 'exceptions', 'stack',
+    'audit', 'log', 'logs', 'message', 'messages', 'exception', 'exceptions', 'stack', 'entry',
     'trace', 'thread', 'pool', 'connection', 'connections', 'timeout', 'timed', 'out',
     'for', 'with', 'from', 'to', 'in', 'on', 'at', 'by', 'of', 'or', 'and', 'the', 'a',
     'an', 'this', 'that', 'these', 'those', 'it', 'its', 'their', 'his', 'her', 'our',
@@ -1222,6 +1222,7 @@ def extract_valid_user(line, msg=''):
     text = msg if msg else line
     # 1. Prioritize explicit target user ("for user X", "for user name or alias X", "User X failed/created/...", "username=X") over API actor bracket
     priority_patterns = [
+        r'\b(?:maps\s+to\s+a\s+user|user\s+entry)\s+[\'"]?([A-Za-z0-9_\-\.\/@]+)[\'"]?',
         r'\b(?:user\s+name\s+or\s+alias|user\s+name)\s+(?:(?:=|:|\bis\b)\s*)?[\'"]?([A-Za-z0-9_\-\.\/@]+)[\'"]?',
         r'\bfor\s+user\s+[\'"]?([A-Za-z0-9_\-\.\/@]+)[\'"]?',
         r'(?:user\s+name\s+or\s+alias|user\s+name|username|userid|user_id|subjectName|subject|User)\s*(?:=|:)\s*[\'"]?([A-Za-z0-9_\-\.\/@]+)[\'"]?',
@@ -1695,9 +1696,10 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
         'timestamp_ms': 0,
     }
 
-    # 1. Check IDaaS Cloud Migration Tool format: [ERROR] IdentityGuard migration: ...
-    if 'IdentityGuard migration:' in line:
-        outcome = 'FAIL' if any(k in line for k in ['[ERROR]', 'error', 'fail', 'already']) else 'SUCCESS'
+    # 1. Check IDaaS Cloud Migration Tool format: [ERROR] IdentityGuard migration: ... / Import IdentityGuard migration file ...
+    low_mig = line.lower()
+    if 'identityguard migration' in low_mig or 'bulkidentityguard.' in low_mig:
+        outcome = 'FAIL' if any(k in low_mig for k in ['[error]', 'error', 'fail', 'already', 'could not be processed', 'will not be migrated']) else 'SUCCESS'
         time_match = re.search(r'\d{4}[-/.]\d{2}[-/.]\d{2}[\sT]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,3})?', line)
         if time_match:
             event_time = time_match.group(0)[:19].replace('/', '.').replace('.', '-').replace('T', ' ')
@@ -1709,15 +1711,20 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
 
         user = extract_valid_user(line)
 
-        if 'grid already assigned' in line.lower() or 'assignedgrid' in line.lower():
+        if 'already been migrated' in low_mig or 'same username' in low_mig:
+            event_type = 'bulkidentityguard.migration.duplicate_user'
+        elif 'could not be processed' in low_mig:
+            event_type = 'bulkidentityguard.migration.entry_unprocessed'
+        elif 'grid already assigned' in low_mig or 'assignedgrid' in low_mig:
             event_type = 'bulkidentityguard.add.error.assignedgrid'
-        elif 'currently has a password' in line.lower() or 'password will not be migrated' in line.lower():
+        elif 'currently has a password' in low_mig or 'password will not be migrated' in low_mig:
             event_type = 'bulkidentityguard.add.error.password'
-        elif 'already has qa' in line.lower() or 'qa in migration file' in line.lower():
+        elif 'already has qa' in low_mig or 'qa in migration file' in low_mig:
             event_type = 'bulkidentityguard.add.error.qa'
         else:
             event_type = 'IDG_MIGRATION_EVENT'
 
+        meta['locked_code'] = True
         return (line_num, event_time, user, event_type, outcome, line[:300], 'idaas.entrust.com', line[:500]), meta
 
     # 1.5. Check IDaaS Cloud CSV / TSV format (strictly validated to avoid matching stack traces or SQL lines)

@@ -32,6 +32,19 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
     cachedStats: {},
     activeFilterTab: 'all', // 'all', 'errors', 'success'
     activeChannelFilter: 'all', // 'all', 'personas', 'empresas', 'mia', 'sin_prefijo'
+    matrixRequestSeq: 0,
+    _matrixAbortCtrl: null,
+
+    invalidateForensicMatrix() {
+      this.matrixRequestSeq = (this.matrixRequestSeq || 0) + 1;
+      if (this._matrixAbortCtrl) {
+        try { this._matrixAbortCtrl.abort(); } catch (_) {}
+        this._matrixAbortCtrl = null;
+      }
+      this.forensicMatrixData = null;
+      this.isLoadingMatrix = false;
+      this.sqliteUserEventsCache = {};
+    },
 
     init() {
       this.bindEvents();
@@ -1500,15 +1513,34 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
     sqliteUserEventsCache: {},
 
     async fetchForensicMatrix(forceRefresh = false) {
-      if (this.isLoadingMatrix) return this.forensicMatrixData;
+      if (forceRefresh) {
+        if (this._matrixAbortCtrl) {
+          try { this._matrixAbortCtrl.abort(); } catch (_) {}
+          this._matrixAbortCtrl = null;
+        }
+        this.isLoadingMatrix = false;
+      } else if (this.isLoadingMatrix) {
+        return this.forensicMatrixData;
+      }
+      const mySeq = (this.matrixRequestSeq || 0) + 1;
+      this.matrixRequestSeq = mySeq;
+      const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      this._matrixAbortCtrl = ctrl;
       this.isLoadingMatrix = true;
       try {
         const activeClient = this.getClientProfile();
         const clientParam = encodeURIComponent(activeClient?.name || '');
         const refreshParam = forceRefresh ? '&refresh=1' : '';
-        const res = await fetch(`/api/forensic-matrix?client=${clientParam}${refreshParam}`);
+        const fetchOpts = ctrl ? { signal: ctrl.signal } : undefined;
+        const res = await fetch(`/api/forensic-matrix?client=${clientParam}${refreshParam}`, fetchOpts);
+        if (mySeq !== this.matrixRequestSeq) return this.forensicMatrixData;
         if (res.ok) {
           const data = await res.json();
+          if (mySeq !== this.matrixRequestSeq) return this.forensicMatrixData;
+          const gsmTotal = Number(window.appState?.globalStreamMetrics?.totalLogs || 0);
+          if (gsmTotal > 0 && data && data.status === 'ready' && typeof data.totalLogs === 'number' && Number(data.totalLogs) !== gsmTotal) {
+            return this.forensicMatrixData;
+          }
           if (data && data.status === 'ready') {
             this.forensicMatrixData = data;
             if (typeof window !== 'undefined' && typeof window.renderOperationalTelemetryOverviewGlobal === 'function') {
@@ -1527,9 +1559,14 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           }
         }
       } catch (e) {
-        console.warn('Info: Modo en memoria local activo para matriz forense:', e);
+        if (!e || e.name !== 'AbortError') {
+          console.warn('Info: Modo en memoria local activo para matriz forense:', e);
+        }
       } finally {
-        this.isLoadingMatrix = false;
+        if (mySeq === this.matrixRequestSeq) {
+          this.isLoadingMatrix = false;
+          this._matrixAbortCtrl = null;
+        }
       }
       return this.forensicMatrixData;
     },

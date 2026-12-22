@@ -263,10 +263,20 @@ document.addEventListener('DOMContentLoaded', () => {
     try { initCertAuditorModule(); } catch (e) { console.error('Error al inicializar Certificados:', e); }
     try { initSyslogCollectorModule(); } catch (e) { console.error('Error al inicializar Syslog:', e); }
   }, 60);
-  // Helper para determinar si la muestra cargada pertenece realmente a IDaaS Cloud (.csv / AuditEvents)
+  // Helper para determinar si la muestra cargada pertenece realmente a IDaaS Cloud (.csv / AuditEvents / Migration)
   function isActualCloudSample() {
     const files = state.loadedFiles || [];
-    if (files.some(f => /auditevents|import_identityguard|idaas|\.csv/i.test(f.name || ''))) {
+    if (files.some(f => /auditevents|import_identityguard|idaas|migration|\.csv/i.test(f.name || ''))) {
+      return true;
+    }
+    const plat = String(state.globalStreamMetrics?.detectedPlatform || '');
+    if (/idaas/i.test(plat)) return true;
+    const tcList = (state.globalStreamMetrics?.topCodes || state.globalStreamMetrics?.eventTypes || []);
+    if (tcList.some(item => /bulkidentityguard|idg_migration|idaas/i.test(String(item?.code || '')))) {
+      return true;
+    }
+    const logs = state.logs || [];
+    if (logs.some(l => /identityguard migration|bulkidentityguard\./i.test(String(l?.raw || l?.message || l?.entrustCode || '')))) {
       return true;
     }
     return false;
@@ -1687,7 +1697,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 630,
+    build: 631,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
@@ -8467,8 +8477,22 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
   window.uploadFileInChunksToServerGlobal = uploadFileInChunksToServer;
 
   function applyServerStatsSnapshot(statsData, cId, currentClient) {
+    const prevTotal = Number(state.globalStreamMetrics?.totalLogs || 0);
+    const prevDb = String(state.globalStreamMetrics?.activeDb || '');
+    const nextTotal = Number(statsData.totalLogs || 0);
+    const nextDb = String(statsData.activeDb || '');
+    if (window.UserTraceReport && (prevTotal !== nextTotal || prevDb !== nextDb)) {
+      if (typeof window.UserTraceReport.invalidateForensicMatrix === 'function') {
+        window.UserTraceReport.invalidateForensicMatrix();
+      } else {
+        window.UserTraceReport.forensicMatrixData = null;
+      }
+      _consolidatedMetricsCache = null;
+      _consolidatedMetricsSig = '';
+    }
     state.isServerApi = true;
     state.globalStreamMetrics = {
+      activeDb: nextDb,
       totalLogs: statsData.totalLogs || 0,
       rawLinesRead: statsData.rawLinesRead || statsData.totalLogs || 0,
       foldedStackLines: statsData.foldedStackLines || 0,
@@ -8510,8 +8534,12 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       if (statsData.status === 'ready' && statsData.totalLogs > 0) {
         applyServerStatsSnapshot(statsData, cId, currentClient);
         if (window.UserTraceReport) {
-          window.UserTraceReport.forensicMatrixData = null;
-          window.UserTraceReport.sqliteUserEventsCache = {};
+          if (typeof window.UserTraceReport.invalidateForensicMatrix === 'function') {
+            window.UserTraceReport.invalidateForensicMatrix();
+          } else {
+            window.UserTraceReport.forensicMatrixData = null;
+            window.UserTraceReport.sqliteUserEventsCache = {};
+          }
           if (typeof window.UserTraceReport.fetchForensicMatrix === 'function') {
             window.UserTraceReport.fetchForensicMatrix(false).then(fm => {
               if (fm && typeof fm.uniqueValidUsers === 'number' && state.globalStreamMetrics) {
@@ -8816,7 +8844,11 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     const gsmTotal = state.globalStreamMetrics ? (state.globalStreamMetrics.totalLogs || 0) : 0;
     const gsmErr = state.globalStreamMetrics ? (state.globalStreamMetrics.totalErrors || 0) : 0;
     const gsmWarn = state.globalStreamMetrics ? (state.globalStreamMetrics.totalWarnings || 0) : 0;
-    const fmRef = (state.isServerApi && window.UserTraceReport) ? window.UserTraceReport.forensicMatrixData : null;
+    let fmRef = (state.isServerApi && window.UserTraceReport) ? window.UserTraceReport.forensicMatrixData : null;
+    const hasEarlyServerTotal = !!(state.isServerApi && state.globalStreamMetrics && Number(state.globalStreamMetrics.totalLogs || 0) > 0);
+    if (hasEarlyServerTotal && fmRef && typeof fmRef.totalLogs === 'number' && Number(fmRef.totalLogs) !== Number(gsmTotal)) {
+      fmRef = null;
+    }
     const fmLen = (fmRef && Array.isArray(fmRef.codeMatrix)) ? fmRef.codeMatrix.length : 0;
     const fmTs = fmRef ? (fmRef.generatedAt || fmLen) : 0;
     const sig = `${files.length}|${logsLen}|${gsmTotal}|${gsmErr}|${gsmWarn}|${fmLen}|${fmTs}|${state.isServerApi ? 1 : 0}|${files[0]?.name || ''}|${files[files.length - 1]?.name || ''}`;
@@ -9119,7 +9151,9 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     if (totalBadge) totalBadge.textContent = fileCount > 1 ? `${fileCount} Archivos [Consolidado]` : (total > 0 ? `1 Base de Datos / Archivo` : `0 Archivos`);
 
     // 2. Tarjeta Errores & Fallos Críticos (Reconciliada al 100% con Volumetría Global -> 0 omisiones)
+    const isCloud = isActualCloudSample();
     const count520 = Object.values(metrics.codeMap520 || {}).reduce((a, b) => a + b, 0);
+    const idaasCount = Object.values(metrics.codeMapIdaas || {}).reduce((a, b) => a + b, 0);
     const totalCritCard = criticalsCount > 0 ? criticalsCount : count520;
     const otherCritErrs = Math.max(0, totalCritCard - count520);
     const critEl = document.getElementById('critical-count') || dom.criticalCount;
@@ -9131,23 +9165,25 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     if (critRateBadge) critRateBadge.textContent = `${critPct}% Falla`;
     if (critBar) critBar.style.width = `${Math.min(100, Math.max(2, parseFloat(critPct) * 10))}%`;
     if (critSubEl) {
-      if (count520 > 0 && otherCritErrs > 0) {
+      if (isCloud && idaasCount > 0 && count520 === 0) {
+        critSubEl.textContent = `IDaaS Migration / Bulk (${Object.keys(metrics.codeMapIdaas || {}).length} códigos)`;
+      } else if (count520 > 0 && otherCritErrs > 0) {
         critSubEl.textContent = `520xxx: ${count520.toLocaleString()} • Otros: ${otherCritErrs.toLocaleString()}`;
       } else if (count520 > 0) {
         critSubEl.textContent = `Core 520xxx (${Object.keys(metrics.codeMap520 || {}).length} códigos)`;
       } else if (totalCritCard > 0) {
         critSubEl.textContent = 'ORA / Tomcat / AUD Fallos';
       } else {
-        critSubEl.textContent = 'Core IdentityGuard';
+        critSubEl.textContent = isCloud ? 'Entrust IDaaS Cloud' : 'Core IdentityGuard';
       }
     }
 
     // 3. Tarjeta Sistema / Tomcat / SSH-OS (OnPremise) o IDaaS Cloud (solo si archivo CSV Cloud)
-    const isCloud = isActualCloudSample();
-    const idaasCount = Object.values(metrics.codeMapIdaas || {}).reduce((a, b) => a + b, 0);
     const tomcatCount = Object.values(metrics.codeMapTomcat || {}).reduce((a, b) => a + b, 0);
     const otherSysCount = Object.values(metrics.codeMapOther || {}).reduce((a, b) => a + b, 0) + tomcatCount;
     const card4Count = isCloud ? idaasCount : otherSysCount;
+    const healthPlatSub = document.getElementById('health-platform-sub');
+    if (healthPlatSub) healthPlatSub.textContent = isCloud ? 'Entrust IDaaS Cloud' : 'IdentityGuard OnPremise';
     const idaasEl = document.getElementById('idaas-events-count');
     const idaasBadge = document.getElementById('idaas-rate-badge');
     const idaasBar = document.getElementById('idaas-progress-bar');
@@ -10139,9 +10175,13 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     _consolidatedMetricsSig = '';
     window.__BANCO_MERCANTIL_10GB_BUNDLE__ = null;
     if (window.UserTraceReport) {
-      window.UserTraceReport.forensicMatrixData = null;
+      if (typeof window.UserTraceReport.invalidateForensicMatrix === 'function') {
+        window.UserTraceReport.invalidateForensicMatrix();
+      } else {
+        window.UserTraceReport.forensicMatrixData = null;
+        window.UserTraceReport.sqliteUserEventsCache = {};
+      }
       window.UserTraceReport.cachedStats = {};
-      window.UserTraceReport.sqliteUserEventsCache = {};
       if (window.UserTraceReport.selectedUsers && typeof window.UserTraceReport.selectedUsers.clear === 'function') {
         window.UserTraceReport.selectedUsers.clear();
       } else {
@@ -12586,7 +12626,11 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       }
 
       if (window.UserTraceReport) {
-        window.UserTraceReport.forensicMatrixData = null;
+        if (typeof window.UserTraceReport.invalidateForensicMatrix === 'function') {
+          window.UserTraceReport.invalidateForensicMatrix();
+        } else {
+          window.UserTraceReport.forensicMatrixData = null;
+        }
       }
       const isAccumulate = document.getElementById('chk-accumulate-mode')?.checked ?? false;
       if (!isAccumulate) {

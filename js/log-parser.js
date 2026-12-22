@@ -731,20 +731,30 @@ class LogParser {
    */
   tryParseEntrustMigrationLog(line, lineNum) {
     if (!line || typeof line !== 'string') return null;
-    if (!line.includes('IdentityGuard migration:')) return null;
+    const low = line.toLowerCase();
+    if (!low.includes('identityguard migration') && !low.includes('bulkidentityguard.')) return null;
 
     let level = 'INFO';
-    if (/\[ERROR\]/i.test(line) || /error|fail|already/i.test(line)) level = 'ERROR';
+    if (/\[ERROR\]/i.test(line) || /error|fail|already|could not be processed|will not be migrated/i.test(line)) level = 'ERROR';
     else if (/\[WARN\]/i.test(line)) level = 'WARN';
 
     let entrustCode = 'IDG-MIGRATION-EVENT';
     let service = 'Entrust IDaaS Migration Engine';
     let user = 'N/A';
 
-    const userMatch = line.match(/user\s+([0-9A-Za-z_\.\-]+)/i);
-    if (userMatch) user = userMatch[1];
+    const userMatch =
+      line.match(/(?:maps\s+to\s+a\s+user|user\s+entry)\s+['"]?([0-9A-Za-z_\-\.\/@]+)['"]?/i) ||
+      line.match(/User\s*[:=]\s*['"]?([0-9A-Za-z_\-\.\/@]+)['"]?/i) ||
+      line.match(/\buser\s+(?!entry\b|currently\b|already\b|with\b)([0-9A-Za-z_\-\.\/@]+)/i);
+    if (userMatch) user = userMatch[1].replace(/[.,;:!?)]+$/, '');
 
-    if (/grid already assigned/i.test(line) || /assignedgrid/i.test(line)) {
+    if (/already been migrated|same username/i.test(line)) {
+      entrustCode = 'bulkidentityguard.migration.duplicate_user';
+      service = 'IDaaS Migration Dedup Engine';
+    } else if (/could not be processed/i.test(line)) {
+      entrustCode = 'bulkidentityguard.migration.entry_unprocessed';
+      service = 'IDaaS Migration Parser Engine';
+    } else if (/grid already assigned/i.test(line) || /assignedgrid/i.test(line)) {
       entrustCode = 'bulkidentityguard.add.error.assignedgrid';
       service = 'IDaaS Bulk Grid Engine';
     } else if (/currently has a password|Password will not be migrated/i.test(line)) {
@@ -769,7 +779,7 @@ class LogParser {
       message: line,
       raw: line,
       user: user,
-      clientIp: 'local',
+      clientIp: 'idaas.entrust.com',
       entrustCode: entrustCode
     };
   }

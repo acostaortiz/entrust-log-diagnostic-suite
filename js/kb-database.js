@@ -217,6 +217,8 @@ const ENTRUST_EXACT_CATALOG = {
   'bulkidentityguard.add.error.assignedgrid': { title: 'Conflicto de Tarjeta Grid Preexistente en Lote Masivo', category: 'Aprovisionamiento IDaaS Cloud', severity: 'ERROR', meaning: 'La tarea masiva intentó asignar una tarjeta Grid a un usuario que ya posee una tarjeta activa.', rootCause: 'Ejecución del lote sin la directiva overwriteExistingGrid=true.', remediation: 'Configurar el parámetro overwriteExistingGrid=true en la tarea masiva para permitir reemplazo.' },
   'bulkidentityguard.add.error.qa': { title: 'Preguntas y Respuestas Secretas (Q&A) Ya Registradas', category: 'Aprovisionamiento IDaaS Cloud', severity: 'ERROR', meaning: 'El usuario ya cuenta con preguntas de seguridad registradas en el tenant de IDaaS.', rootCause: 'Intento de importación sin la directiva updateExistingCredentials=true.', remediation: 'Habilitar updateExistingCredentials=true en la configuración del lote para actualizar el esquema Q&A.' },
   'bulkidentityguard.add.error.password': { title: 'Colisión de Contraseña en Lote Masivo', category: 'Aprovisionamiento IDaaS Cloud', severity: 'ERROR', meaning: 'La contraseña enviada en el lote colisiona con una credencial existente.', rootCause: 'Falta de la directiva allowPasswordReset=true en la importación masiva.', remediation: 'Habilitar allowPasswordReset=true para permitir actualización de contraseñas de usuarios en el tenant.' },
+  'bulkidentityguard.migration.duplicate_user': { title: 'Usuario Duplicado en Migración IdentityGuard -> IDaaS', category: 'Migración Entrust IDaaS Cloud', severity: 'ERROR', meaning: 'El archivo de migración contiene un nombre de usuario que mapea a una cuenta ya migrada previamente desde otro registro con el mismo username.', rootCause: 'Registros duplicados entre múltiples grupos/exportaciones OnPremise o re-ejecución del paquete .dat sobre identidades ya existentes en el tenant IDaaS.', remediation: '1. Depurar el archivo de migración consolidando identidades duplicadas por username/alias.\n2. Validar si el usuario ya existe con autenticadores activos en IDaaS antes de re-importar.' },
+  'bulkidentityguard.migration.entry_unprocessed': { title: 'Entrada de Usuario No Procesada en Migración IDaaS', category: 'Migración Entrust IDaaS Cloud', severity: 'ERROR', meaning: 'La entrada del usuario dentro del archivo de importación IdentityGuard no pudo ser procesada por el motor de migración IDaaS.', rootCause: 'Atributos incompletos, formato inválido, grupo/política destino inexistente o inconsistencia en los autenticadores exportados en el paquete .dat.', remediation: '1. Revisar los datos exportados de esa cuenta en OnPremise (atributos obligatorios, grupo y credenciales).\n2. Corregir y re-exportar únicamente el subconjunto afectado.' },
 
   // AWS S3 Cloud Storage & SDK (Error de Infraestructura / True Error)
   'AWS-S3-404-NOKEY': { title: 'Fallo de Recuperación de Objeto en Cloud Storage (AWS S3 404 NoSuchKey)', category: 'Almacenamiento Cloud & SDK AWS', severity: 'CRITICAL', meaning: 'El worker de migración de Entrust IDaaS intentó descargar un archivo temporal, paquete .dat o manifiesto desde AWS S3 que no existe o cuya clave expiró.', rootCause: 'Expiración de la sesión/token S3, archivo temporal purgado antes de finalizar la ingesta, o desfase en la clave del objeto en AWS SDK.', remediation: '1. Reintentar la subida del paquete .dat en la consola de Entrust IDaaS asegurando que no existan microcortes.\n2. Fraccionar lotes a 50.000 registros para evitar expiración de tokens S3.\n3. Verificar conectividad y permisos del bucket en la configuración del conector Cloud.' },
@@ -476,6 +478,36 @@ class KnowledgeBase {
       // ==========================================
       // ENTRUST IDAAS CLOUD & BULK PROVISIONING (BANCO MERCANTIL)
       // ==========================================
+      {
+        id: 'KB-IDG-MIG-DUP-USER',
+        title: 'Entrust IDaaS Cloud: Usuario Duplicado ya Migrado (already been migrated)',
+        category: 'Entrust IDaaS Cloud / Migración IdentityGuard',
+        severity: 'ERROR',
+        pattern: /(bulkidentityguard\.migration\.duplicate_user|already been migrated from another IdentityGuard user)/i,
+        meaning: 'El archivo de migración contiene un username de IdentityGuard que mapea a una cuenta que ya fue migrada previamente desde otro registro con el mismo nombre de usuario.',
+        rootCause: 'Re-ejecución del lote .dat sobre usuarios ya migrados o colisión de nombres de usuario entre grupos/fuentes distintas.',
+        remediation: '1. Identificar las cuentas duplicadas en el reporte de migración y verificar si ya poseen autenticadores activos en IDaaS.\n2. Excluir registros previamente migrados o consolidar alias antes de reintentar.\n3. Consulte: https://docs.trustedauth.com/docs/migration/',
+        riskLevel: 'Medio-Alto (Registro Omitido en Migración)',
+        manualVersion: 'vIDaaS_docs',
+        docsUrl: 'https://docs.trustedauth.com/docs/migration/',
+        sectionId: 'sec-idaas-migration',
+        sectionTitle: 'Migración IDaaS: Usuario Duplicado ya Migrado'
+      },
+      {
+        id: 'KB-IDG-MIG-UNPROCESSED',
+        title: 'Entrust IDaaS Cloud: Entrada de Usuario No Procesada en Migración',
+        category: 'Entrust IDaaS Cloud / Migración IdentityGuard',
+        severity: 'ERROR',
+        pattern: /(bulkidentityguard\.migration\.entry_unprocessed|user entry .* could not be processed)/i,
+        meaning: 'El motor de importación de Entrust IDaaS no pudo procesar la entrada de usuario dentro del archivo de migración.',
+        rootCause: 'Campos obligatorios faltantes, caracteres/formato inválido o dependencia de grupo/autenticador no compatible durante la importación del paquete .dat.',
+        remediation: '1. Validar el registro original del usuario en IdentityGuard OnPremise (atributos, grupo destino y estado de autenticadores).\n2. Corregir inconsistencias y reintentar la migración para el lote afectado.\n3. Consulte: https://docs.trustedauth.com/docs/migration/',
+        riskLevel: 'Alto (Cuenta No Migrada)',
+        manualVersion: 'vIDaaS_docs',
+        docsUrl: 'https://docs.trustedauth.com/docs/migration/',
+        sectionId: 'sec-idaas-migration',
+        sectionTitle: 'Migración IDaaS: Entrada No Procesada'
+      },
       {
         id: 'KB-IDG-BULK-GRID-CONFLICT',
         title: 'Entrust IDaaS Cloud: Conflicto de Tarjeta Grid Preexistente (Grid Already Assigned)',
