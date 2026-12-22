@@ -75,7 +75,7 @@ if (typeof escapeHtml === 'undefined') {
         });
       }
 
-      let sum520 = 0, sumOra = 0, sumTomcatCrit = 0, sumAudCrit = 0, sumAudWarn = 0, sumAudAll = 0;
+      let sum520 = 0, sumOra = 0, sumTomcatCrit = 0, sumAudCrit = 0, sumAudWarn = 0, sumAudAll = 0, sumIdaas = 0;
       codeCounts.forEach((cnt, code) => {
         const cu = String(code || '').toUpperCase();
         if (/^5(?:2\d{4,5}|[013-9]\d{5})$/.test(cu)) sum520 += cnt;
@@ -85,12 +85,16 @@ if (typeof escapeHtml === 'undefined') {
           sumAudAll += cnt;
           if (/^AUD(?:110|125|126|127|150|153|154|2309|4005|6002)$/.test(cu)) sumAudCrit += cnt;
           if (/^AUD(?:151|155|6001)$/.test(cu)) sumAudWarn += cnt;
+        } else if (/bulkidentityguard|\.assignedgrid|idaas/i.test(code)) {
+          sumIdaas += cnt;
         }
       });
 
+      const isCloudSample = (typeof window.isActualCloudSampleGlobal === 'function') ? Boolean(window.isActualCloudSampleGlobal()) : false;
+      const isIdaasMigration = (typeof window.isIdaasMigrationSampleGlobal === 'function') ? Boolean(window.isIdaasMigrationSampleGlobal()) : false;
       const levelErrors = logs.filter(l => l.level === 'CRITICAL' || l.level === 'ERROR').length;
       const levelWarnings = logs.filter(l => l.level === 'WARN').length;
-      totalErrors = Math.max(totalErrors, levelErrors, sum520 + sumOra + sumTomcatCrit + sumAudCrit);
+      totalErrors = Math.max(totalErrors, levelErrors, sum520 + sumOra + sumTomcatCrit + sumAudCrit + (isCloudSample ? sumIdaas : 0));
       totalWarnings = Math.max(totalWarnings, levelWarnings, sumAudWarn);
 
       const healthPct = totalLogs > 0
@@ -119,6 +123,9 @@ if (typeof escapeHtml === 'undefined') {
         sum520,
         sumOra,
         sumAudAll,
+        sumIdaas,
+        isCloudSample,
+        isIdaasMigration,
         userStats,
         dbHealth: dbFallback.dbHealth || { status: 'HEALTHY', totalDbIncidents: 0, indicators: [] },
         codeMatrix: dbFallback.codeMatrix || [],
@@ -134,6 +141,7 @@ if (typeof escapeHtml === 'undefined') {
       if (/\b(?:(?:ig|identityguard|entrust)\s*(?:v|ver|vers[ií]on|release)?\s*|(?:v|vers[ií]on|release)\s*)10(?:\.\d+)?\b|\b10\.\d+\b/i.test(q)) return 'IG 10.0';
       if (/\b(?:(?:ig|identityguard|entrust)\s*(?:v|ver|vers[ií]on|release)?\s*|(?:v|vers[ií]on|release)\s*)9(?:\.\d+)?\b|\b9\.\d+\b/i.test(q)) return 'IG 9.0';
       if (/idaas|identity\s+as\s+a\s+service/i.test(q)) return 'IDaaS Cloud';
+      if (ctx?.isCloudSample) return 'IDaaS Cloud';
 
       const cv = `${ctx?.client?.platform || ''} ${ctx?.client?.version || ''}`;
       if (/idaas|cloud/i.test(cv)) return 'IDaaS Cloud';
@@ -212,7 +220,7 @@ if (typeof escapeHtml === 'undefined') {
       const preferVersion = this._inferPreferVersion(qRaw, ctx);
 
       // Extraer códigos específicos mencionados en la pregunta
-      const mentionedCodes = qRaw.match(/(?:52\d{4,5}|AUD\d+|ORA-\d+|S3-404)/gi) || [];
+      const mentionedCodes = qRaw.match(/(?:52\d{4,5}|AUD\d+|ORA-\d+|S3-404|bulkidentityguard\.[a-z0-9_.]+)/gi) || [];
       const kbMatches = window.knowledgeBaseEngine ? window.knowledgeBaseEngine.searchKnowledgeBase(qRaw, 4, preferVersion) : [];
       const manualResults = await this._searchManualsServer(qRaw, 4, preferVersion);
 
@@ -320,12 +328,22 @@ if (typeof escapeHtml === 'undefined') {
       else if (q.includes('resumen') || q.includes('diagnostico') || q.includes('estado') || q.includes('salud') || q.includes('como esta') || q.includes('veredicto')) {
         const top3 = ctx.sortedCodes.slice(0, 3).map(([c, n], i) => `  ${i + 1}. \`${c}\`: **${n.toLocaleString()}** eventos`).join('\n') || '  • Sin códigos anómalos detectados.';
         const lockedCount = ctx.userStats.filter(u => u.isLocked).length;
+        const originLine = ctx.isCloudSample
+          ? `• **Origen del Log:** ☁️ Descargado directamente desde **Entrust IDaaS Cloud**${ctx.isIdaasMigration ? ' (Migración / Importación IdentityGuard -> IDaaS)' : ''}\n`
+          : '';
+        const errLine = ctx.isCloudSample
+          ? `• **Fallos IDaaS Cloud:** \`${ctx.totalErrors.toLocaleString()}\` (de los cuales \`${(ctx.sumIdaas || 0).toLocaleString()}\` son eventos \`bulkidentityguard\` / migración)\n`
+          : `• **Fallos Críticos (520xxx / ORA / Proxy):** \`${ctx.totalErrors.toLocaleString()}\` (de los cuales \`${ctx.sum520.toLocaleString()}\` son \`520xxx\`)\n`;
+        const dbLine = (ctx.isCloudSample && ctx.dbHealth.totalDbIncidents === 0)
+          ? `• **Oracle/JDBC OnPremise:** N/A — Log descargado desde **Entrust IDaaS Cloud** (sin trazas locales de Oracle/Tomcat)\n`
+          : `• **Base de Datos Oracle/JDBC:** ${ctx.dbHealth.totalDbIncidents === 0 ? '✅ Saludable (0 errores ORA/JDBC)' : `🚨 ${ctx.dbHealth.totalDbIncidents} incidentes`}\n`;
         answer = `📊 **Dictamen Operativo en Vivo — ${ctx.client.name}**\n\n` +
+                 originLine +
                  `• **Muestra Auditada:** \`${ctx.totalLogs.toLocaleString()}\` eventos en \`${ctx.files.length || 1}\` archivo(s) rotado(s).\n` +
                  `• **Índice de Salud:** **${ctx.healthPct}%**\n` +
-                 `• **Fallos Críticos (520xxx / ORA / Proxy):** \`${ctx.totalErrors.toLocaleString()}\` (de los cuales \`${ctx.sum520.toLocaleString()}\` son \`520xxx\`)\n` +
+                 errLine +
                  `• **Eventos de Auditoría (AUDxxx):** \`${ctx.sumAudAll.toLocaleString()}\` | **Alertas:** \`${ctx.totalWarnings.toLocaleString()}\`\n` +
-                 `• **Base de Datos Oracle/JDBC:** ${ctx.dbHealth.totalDbIncidents === 0 ? '✅ Saludable (0 errores ORA/JDBC)' : `🚨 ${ctx.dbHealth.totalDbIncidents} incidentes`}\n` +
+                 dbLine +
                  `• **Usuarios Nominales:** \`${ctx.userStats.length}\` auditados (${lockedCount} bloqueados)\n\n` +
                  `**Top 3 Códigos por Frecuencia:**\n${top3}`;
         suggestedQueries = ['plan de remediacion', 'archivos rotados', 'usuarios afectados'];
@@ -354,8 +372,11 @@ if (typeof escapeHtml === 'undefined') {
         const inds = (ctx.dbHealth.indicators || []).slice(0, 5).map(ind =>
           `• \`${ind.code}\`: **${ind.count}** (${ind.count === 0 ? '✅ OK' : '🚨 ' + ind.severity}) — ${ind.diagnosis}`
         ).join('\n');
+        const dbVerdictLine = (ctx.isCloudSample && dbInc === 0)
+          ? `N/A — Log descargado directamente desde **Entrust IDaaS Cloud** (sin trazas locales de Oracle/JDBC OnPremise)`
+          : (dbInc === 0 ? '✅ **SALUDABLE** (0 errores ORA / 0 excepciones JDBC en los archivos auditados)' : `🚨 **ALERTA** (${dbInc} incidentes de BD detectados)`);
         answer = `🗄️ **Salud de Persistencia & Base de Datos Oracle/JDBC**:\n\n` +
-                 `• **Dictamen:** ${dbInc === 0 ? '✅ **SALUDABLE** (0 errores ORA / 0 excepciones JDBC en los archivos auditados)' : `🚨 **ALERTA** (${dbInc} incidentes de BD detectados)`}\n\n` +
+                 `• **Dictamen:** ${dbVerdictLine}\n\n` +
                  (inds || '') +
                  this._formatManualCitations(manualResults);
         suggestedQueries = ['ORA-01555', 'resumen operativo', 'plan de remediacion'];

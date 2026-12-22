@@ -283,6 +283,21 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.isActualCloudSampleGlobal = isActualCloudSample;
 
+  function isIdaasMigrationSample() {
+    if (!isActualCloudSample()) return false;
+    const tcList = (state.globalStreamMetrics?.topCodes || state.globalStreamMetrics?.eventTypes || []);
+    if (tcList.some(item => /bulkidentityguard|idg_migration|\.assignedgrid/i.test(String(item?.code || '')))) {
+      return true;
+    }
+    const logs = state.logs || [];
+    if (logs.some(l => /identityguard migration|bulkidentityguard\.|import identityguard migration/i.test(String(l?.raw || l?.message || l?.entrustCode || '')))) {
+      return true;
+    }
+    const files = state.loadedFiles || [];
+    return files.some(f => /import_identityguard|migration/i.test(f.name || ''));
+  }
+  window.isIdaasMigrationSampleGlobal = isIdaasMigrationSample;
+
   // Saneamiento automático de sesiones OnPremise para erradicar cualquier residuo de códigos IDaaS en caché
   function sanitizeOnPremiseSessionData() {
     if (isActualCloudSample()) return;
@@ -1697,11 +1712,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 631,
+    build: 632,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-11 15:00',
+    buildDate: '2026-12-22 13:15',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -3617,6 +3632,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div style="text-align:right; font-size:9.5px; color:#475569; line-height:1.4;">
           <div><strong style="color:#0a3d6d;">${i18n.dossier}</strong> EXP-VP-EXEC-${Date.now().toString(16).toUpperCase().slice(-6)}</div>
           <div><strong style="color:#0f172a;">${isEn ? 'CLIENT:' : 'CLIENTE:'}</strong> ${escapeHtml(activeClient ? activeClient.name : 'Entrust')}</div>
+          ${isCloud ? `<div><strong style="color:#0369a1;">${isEn ? 'SOURCE:' : 'ORIGEN:'}</strong> Entrust IDaaS Cloud (${isEn ? 'Downloaded from IDaaS' : 'Log descargado de IDaaS'})</div>` : ''}
           <div><strong style="color:#0f172a;">${isEn ? 'DATE:' : 'FECHA:'}</strong> ${dateStamp} | <strong style="color:#0f172a;">${isEn ? 'AUDITOR:' : 'PERITO:'}</strong> ${i18n.signatureName}</div>
         </div>
       </div>
@@ -4152,9 +4168,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const isGlobal = !!state.globalStreamMetrics || consolidated.fileCount > 0;
     const isCloud = isActualCloudSample();
+    const isIdaasMigration = isIdaasMigrationSample();
 
     const platformLabel = isCloud ? 'Entrust IDaaS Cloud' : `IdentityGuard OnPremise (${activeClient?.version || 'OnPremise'})`;
-    const platformDisplay = isCloud ? 'Entrust IDaaS Cloud (Bulk Provisioning & SAML 2.0)' : `${escapeHtml(activeClient?.platform || 'Entrust IdentityGuard OnPremise')}`;
+    const platformDisplay = isCloud
+      ? (isIdaasMigration
+          ? 'Entrust IDaaS Cloud — Log de Migración / Importación (Descargado desde Consola IDaaS)'
+          : 'Entrust IDaaS Cloud (Log descargado desde Consola IDaaS)')
+      : `${escapeHtml(activeClient?.platform || 'Entrust IdentityGuard OnPremise')}`;
 
     const totalCount = consolidated.totalLogs;
     const criticalLogsCount = consolidated.totalErrors;
@@ -4175,10 +4196,18 @@ document.addEventListener('DOMContentLoaded', () => {
       return pct.toFixed(1) + '%';
     };
 
-    const visualCritPct = totalCount > 0 ? Math.max(4, (criticalLogsCount / totalCount) * 100) : 0;
-    const visualWarnPct = totalCount > 0 && warningLogsCount > 0 ? Math.max(3, (warningLogsCount / totalCount) * 100) : 0;
+    const visualCritPct = (totalCount > 0 && criticalLogsCount > 0) ? Math.max(4, (criticalLogsCount / totalCount) * 100) : 0;
+    const visualWarnPct = (totalCount > 0 && warningLogsCount > 0) ? Math.max(3, (warningLogsCount / totalCount) * 100) : 0;
+    const visualInfoPct = (totalCount > 0 && infoLogsCount > 0) ? Math.max(4, Math.max(0, 100 - visualCritPct - visualWarnPct)) : 0;
 
-    const reportTitleText = onlyCatalogErrors ? i18n.titleCatalog : i18n.titleDefault;
+    const cloudReportTitle = isEn
+      ? (isIdaasMigration
+          ? 'FORENSIC AUDIT OPINION & DIAGNOSTIC REPORT — ENTRUST IDAAS CLOUD (MIGRATION / IMPORT)'
+          : 'FORENSIC AUDIT OPINION & DIAGNOSTIC REPORT — ENTRUST IDAAS CLOUD')
+      : (isIdaasMigration
+          ? 'DICTAMEN PERICIAL FORENSE Y AUDITORÍA — ENTRUST IDAAS CLOUD (MIGRACIÓN / IMPORTACIÓN)'
+          : 'DICTAMEN PERICIAL FORENSE Y AUDITORÍA — ENTRUST IDAAS CLOUD');
+    const reportTitleText = onlyCatalogErrors ? i18n.titleCatalog : (isCloud ? cloudReportTitle : i18n.titleDefault);
     const reportScopeText = onlyCatalogErrors
       ? i18n.scopeCatalog.replace('{count}', totalCount.toLocaleString()).replace('{files}', consolidated.fileCount || 1)
       : i18n.scopeConsolidated.replace('{count}', totalCount.toLocaleString()).replace('{files}', consolidated.fileCount || 1);
@@ -4673,15 +4702,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const tomcatErrSummary = Math.max(Number(tomcatHealthObj.totalTomcatErrors || 0), computedTomcatFailSum);
     const tomcatWarnSummary = Number(tomcatHealthObj.totalTomcatWarnings || 0);
 
+    const isCloudInfraNa = isCloud && dbHealthObj.totalDbIncidents === 0 && tomcatErrSummary === 0 && tomcatWarnSummary === 0;
+    const cloudInfraNoticeHtml = isCloudInfraNa
+      ? `<div style="background:#eff6ff; border:1px solid #93c5fd; border-left:5px solid #0284c7; padding:10px 14px; border-radius:6px; margin-bottom:12px; font-size:11px; color:#0c4a6e;">
+          <strong>[INFO - LOG DESCARGADO DESDE ENTRUST IDAAS CLOUD]</strong> Este archivo fue descargado directamente desde la consola de <strong>Entrust IDaaS Cloud</strong>. Por su naturaleza Cloud/SaaS, no incluye trazas locales de Base de Datos Oracle (ORA/JDBC) ni de Apache Tomcat (catalina.out) del entorno OnPremise; los contadores de infraestructura local figuran en 0 (<strong>N/A — sin alucinaciones</strong>).
+        </div>`
+      : '';
     const dbAndPostMortemSectionHtml = `
       <div style="margin-top:20px; margin-bottom:25px; page-break-inside:avoid; break-inside:avoid;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
           8. Diagnóstico Verificable de Salud de Base de Datos, Contenedor Tomcat/JVM &amp; Dictamen Post-Mortem (Entrust TrustedCare)
         </h3>
+        ${cloudInfraNoticeHtml}
         <div style="background:${dbHealthObj.totalDbIncidents === 0 ? '#f0fdf4' : '#fef2f2'}; border:1px solid ${dbHealthObj.totalDbIncidents === 0 ? '#86efac' : '#fca5a5'}; border-left:5px solid ${dbHealthObj.totalDbIncidents === 0 ? '#16a34a' : '#dc2626'}; padding:10px 14px; border-radius:6px; margin-bottom:12px; font-size:11px;">
           <strong style="color:${dbHealthObj.totalDbIncidents === 0 ? '#166534' : '#991b1b'};">
             ${dbHealthObj.totalDbIncidents === 0
-              ? '[OK] DICTAMEN DE PERSISTENCIA Y BASE DE DATOS: SALUDABLE (0 Errores ORA / 0 Excepciones JDBC en los archivos auditados — Sin alucinaciones de fallos de BD)'
+              ? (isCloud
+                ? '[OK] DICTAMEN DE PERSISTENCIA Y BASE DE DATOS: 0 Errores ORA / 0 Excepciones JDBC (N/A — Log descargado desde Entrust IDaaS Cloud)'
+                : '[OK] DICTAMEN DE PERSISTENCIA Y BASE DE DATOS: SALUDABLE (0 Errores ORA / 0 Excepciones JDBC en los archivos auditados — Sin alucinaciones de fallos de BD)')
               : `[CRÍTICO] ALERTA DE PERSISTENCIA Y BASE DE DATOS: Se detectaron ${dbHealthObj.totalDbIncidents.toLocaleString()} incidentes reales de Base de Datos / JDBC en la muestra`}
           </strong>
           <div style="color:#334155; margin-top:4px;">
@@ -4709,7 +4747,9 @@ document.addEventListener('DOMContentLoaded', () => {
               ? `[TOMCAT / JVM] ALERTA EN CONTENEDOR APACHE TOMCAT / JVM: ${tomcatErrSummary.toLocaleString()} fallo(s) crítico(s) y ${tomcatWarnSummary.toLocaleString()} advertencia(s) detectadas en catalina.out`
               : (tomcatWarnSummary > 0
                 ? `[TOMCAT / JVM] ADVERTENCIA EN CONTENEDOR TOMCAT / JVM: 0 fallos críticos, ${tomcatWarnSummary.toLocaleString()} advertencia(s) de hilos/pool registradas`
-                : '[TOMCAT / JVM] CONTENEDOR APACHE TOMCAT / JVM: SALUDABLE (0 excepciones críticas Java/JVM ni saturación de hilos detectada)')}
+                : (isCloud
+                  ? '[TOMCAT / JVM] CONTENEDOR APACHE TOMCAT / JVM: 0 excepciones locales (N/A — Log descargado desde Entrust IDaaS Cloud)'
+                  : '[TOMCAT / JVM] CONTENEDOR APACHE TOMCAT / JVM: SALUDABLE (0 excepciones críticas Java/JVM ni saturación de hilos detectada)'))}
           </strong>
         </div>
         ${tomcatIndicatorsRows ? `
@@ -4858,27 +4898,42 @@ document.addEventListener('DOMContentLoaded', () => {
     const topUsersChipsBlock = topFailedUsersPills
       ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 8px 0;">${topFailedUsersPills}</div>`
       : '';
-    const phase1CoreBody = (usersWithErrorsCount > 0 || count520Total > 0 || countAudTotal > 0 || countTomcatErrTotal > 0)
-      ? `<div style="margin-bottom:6px;">• Auditar ${lockedUsersCount > 0 ? `<strong>${lockedUsersCount}</strong> cuenta(s) bloqueada(s) activa(s) y ` : ''}<strong>${usersWithErrorsCount}</strong> cuenta(s) con fallos registrados${recoveredLockCount > 0 ? ` (${recoveredLockCount} con bloqueo previo recuperado)` : ''}:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar <strong>${count520Total.toLocaleString()}</strong> errores <code>5xxxxx/520xxx</code>, <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallos Tomcat/JVM y <strong>${countAudCritTotal.toLocaleString()}</strong> eventos <code>AUD</code> críticos (${countAudTotal.toLocaleString()} totales).</div><div>• Validar accesos administrativos y trazas de sistema (${countSysOrIdaasTotal.toLocaleString()} eventos).</div>`
-      : `• Operación inmediata sin bloqueos críticos activos (0 cuentas bloqueadas).<br>• Mantener monitoreo preventivo sobre servicios de autenticación Entrust IdentityGuard OnPremise.`;
+    const phase1CoreBody = (isCloud && isIdaasMigration)
+      ? `<div style="margin-bottom:6px;">• Auditar las <strong>${usersWithErrorsCount.toLocaleString()}</strong> cuenta(s) afectadas en el log descargado desde <strong>Entrust IDaaS Cloud</strong>:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar los <strong>${countSysOrIdaasTotal.toLocaleString()}</strong> error(es) de migración/importación IDaaS (<code>duplicate_user</code>, <code>entry_unprocessed</code>, <code>add.error.password</code>) directamente en la <strong>Consola de Administración Entrust IDaaS</strong> (<code>People -&gt; Users</code> / <code>Bulk Operations</code>).</div><div>• Confirmar qué cuentas ya existen activamente en el tenant IDaaS antes de re-ejecutar el paquete de migración.</div>`
+      : ((usersWithErrorsCount > 0 || count520Total > 0 || countAudTotal > 0 || countTomcatErrTotal > 0)
+        ? `<div style="margin-bottom:6px;">• Auditar ${lockedUsersCount > 0 ? `<strong>${lockedUsersCount}</strong> cuenta(s) bloqueada(s) activa(s) y ` : ''}<strong>${usersWithErrorsCount}</strong> cuenta(s) con fallos registrados${recoveredLockCount > 0 ? ` (${recoveredLockCount} con bloqueo previo recuperado)` : ''}:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar <strong>${count520Total.toLocaleString()}</strong> errores <code>5xxxxx/520xxx</code>, <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallos Tomcat/JVM y <strong>${countAudCritTotal.toLocaleString()}</strong> eventos <code>AUD</code> críticos (${countAudTotal.toLocaleString()} totales).</div><div>• Validar accesos administrativos y trazas de sistema (${countSysOrIdaasTotal.toLocaleString()} eventos).</div>`
+        : `• Operación inmediata sin bloqueos críticos activos (0 cuentas bloqueadas).<br>• Mantener monitoreo preventivo sobre servicios de autenticación Entrust IdentityGuard OnPremise.`);
     const dynamicPhase1Html = `${phase1RedFlagHtml}${phase1CoreBody}`;
 
-    const dynamicPhase2Html = countOraTotal > 0 || dbHealthObj.totalDbIncidents > 0 || countTomcatErrTotal > 0
-      ? `• Atender <strong>${Math.max(dbHealthObj.totalDbIncidents || 0, countOraTotal).toLocaleString()}</strong> incidente(s) de persistencia Oracle/JDBC y <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallo(s) Tomcat/JVM.<br>• Ajustar parámetros de pool JDBC/Tomcat y memoria JVM en <code>catalina.out</code> / <code>server.xml</code>.<br>• Sincronizar identidades afectadas en repositorio LDAP/Active Directory.`
-      : `• <strong>Base de Datos y Tomcat Saludables (0 errores ORA/JDBC/JVM):</strong> No se requiere intervención de emergencia sobre Oracle DB ni Catalina.<br>• Sincronizar y depurar en LDAP/AD las cuentas que registraron intentos fallidos de credencial o reto.<br>• Verificar vigencia de tokens/tarjetas Grid de los usuarios con fricción.`;
+    const dynamicPhase2Html = (isCloud && isIdaasMigration)
+      ? `• <strong>Infraestructura OnPremise (Oracle / Tomcat): N/A (Log descargado desde Entrust IDaaS Cloud)</strong> — no requiere intervención sobre BD Oracle ni <code>catalina.out</code>.<br>• Depurar y deduplicar el archivo de exportación IdentityGuard (<code>.dat</code>) para eliminar colisiones <code>bulkidentityguard.migration.duplicate_user</code>.<br>• Inspeccionar atributos faltantes/inválidos en los registros <code>bulkidentityguard.migration.entry_unprocessed</code> y confirmar la política de conservación de contraseñas para <code>bulkidentityguard.add.error.password</code>.`
+      : (countOraTotal > 0 || dbHealthObj.totalDbIncidents > 0 || countTomcatErrTotal > 0
+        ? `• Atender <strong>${Math.max(dbHealthObj.totalDbIncidents || 0, countOraTotal).toLocaleString()}</strong> incidente(s) de persistencia Oracle/JDBC y <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallo(s) Tomcat/JVM.<br>• Ajustar parámetros de pool JDBC/Tomcat y memoria JVM en <code>catalina.out</code> / <code>server.xml</code>.<br>• Sincronizar identidades afectadas en repositorio LDAP/Active Directory.`
+        : `• <strong>Base de Datos y Tomcat Saludables (0 errores ORA/JDBC/JVM):</strong> No se requiere intervención de emergencia sobre Oracle DB ni Catalina.<br>• Sincronizar y depurar en LDAP/AD las cuentas que registraron intentos fallidos de credencial o reto.<br>• Verificar vigencia de tokens/tarjetas Grid de los usuarios con fricción.`);
 
-    const dynamicPhase3Html = `• Verificar boletines y parches aplicables a <strong>${escapeHtml(activeClient.platform)} (${escapeHtml(activeClient.version)})</strong> en <a href="https://trustedcare.entrust.com" target="_blank" style="color:#166534; text-decoration:underline; font-weight:bold;">trustedcare.entrust.com</a>.<br>• Mantener auditoría continua de secuencias por usuario (Solicitud 1 -> Solicitud N) y cumplimiento normativo SUDEBAN / ISO 27001.`;
+    const dynamicPhase3Html = (isCloud && isIdaasMigration)
+      ? `• Consultar la guía oficial de migración de <strong>Entrust IDaaS Cloud (incl. Release 5.48)</strong> en <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#166534; text-decoration:underline; font-weight:bold;">docs.trustedauth.com/docs/migration</a> y boletines en <a href="https://trustedcare.entrust.com" target="_blank" style="color:#166534; text-decoration:underline; font-weight:bold;">trustedcare.entrust.com</a>.<br>• Validar en IDaaS los autenticadores migrados (Grid / Soft Token / Passkey) antes del corte desde <strong>${escapeHtml(activeClient.version)}</strong>.<br>• Mantener trazabilidad continua de auditoría y cumplimiento normativo SUDEBAN / ISO 27001.`
+      : `• Verificar boletines y parches aplicables a <strong>${escapeHtml(activeClient.platform)} (${escapeHtml(activeClient.version)})</strong> en <a href="https://trustedcare.entrust.com" target="_blank" style="color:#166534; text-decoration:underline; font-weight:bold;">trustedcare.entrust.com</a>.<br>• Mantener auditoría continua de secuencias por usuario (Solicitud 1 -> Solicitud N) y cumplimiento normativo SUDEBAN / ISO 27001.`;
 
     // Veredicto Ejecutivo: 100% derivado de contadores reales (sin texto de plantilla)
     const dbIncidentsReal = Math.max(dbHealthObj.totalDbIncidents || 0, countOraTotal);
     let verdictLevel = 'NOMINAL', verdictColor = '#16a34a', verdictBg = '#f0fdf4', verdictIcon = '[OK]';
-    if (dbIncidentsReal > 0 || countTomcatErrTotal > 0 || countAudCritTotal > 0) { verdictLevel = 'ALTO'; verdictColor = '#dc2626'; verdictBg = '#fef2f2'; verdictIcon = '[CRÍTICO]'; }
-    else if (lockedUsersCount > 0 || recoveredLockCount > 0 || count520Total > 0) { verdictLevel = 'MEDIO'; verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '[ALERTA]'; }
+    if (dbIncidentsReal > 0 || countTomcatErrTotal > 0 || countAudCritTotal > 0 || (isCloud && criticalLogsCount > 0 && calculatedHealth < 80)) { verdictLevel = 'ALTO'; verdictColor = '#dc2626', verdictBg = '#fef2f2', verdictIcon = '[CRÍTICO]'; }
+    else if (lockedUsersCount > 0 || recoveredLockCount > 0 || count520Total > 0 || (isCloud && criticalLogsCount > 0)) { verdictLevel = 'MEDIO'; verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '[ALERTA]'; }
     const topThreeHtml = sortedIncidents.slice(0, 3).map((it, i) => `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #cbd5e1; font-size:11px;"><span><strong>${i + 1}.</strong> <code>${escapeHtml(it.code)}</code></span><strong style="font-family:monospace;">${it.count.toLocaleString()} (${formatPctStr(it.count, totalCount)})</strong></div>`).join('') || `<div style="font-size:11px; color:#64748b;">Sin códigos de error en la muestra.</div>`;
     const priorityUsersHtml = sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock).slice(0, 8).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:2px 3px 0 0; padding:2px 7px; border-radius:10px; font-family:monospace; font-size:10px; font-weight:800; background:${u.isLocked ? '#ffe4e6' : '#fef3c7'}; color:${u.isLocked ? '#be123c' : '#92400e'}; border:1px solid ${u.isLocked ? '#fda4af' : '#fcd34d'};">${u.isLocked ? '[BLOQ]' : (u.hadHistoricalLock ? '[REC]' : '[WARN]')} ${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`).join('') || '<span style="font-size:10.5px; color:#15803d; font-weight:700;">Ninguna: todos los usuarios sin fallas.</span>';
     const userFailureScopeTotal = (fmData && typeof fmData.totalUserErrorEvents === 'number')
       ? fmData.totalUserErrorEvents
       : sortedForensicUsers.reduce((acc, u) => acc + Number(u.errors || 0), 0);
+    const verdictOriginLine = isCloud
+      ? `<div>• <strong>Origen del Log:</strong> Descargado directamente desde <strong>Entrust IDaaS Cloud</strong>${isIdaasMigration ? ' (operación de migración / importación IdentityGuard -&gt; IDaaS)' : ' (Consola de Administración IDaaS)'}.</div>`
+      : '';
+    const verdictFamiliesLine = isCloud
+      ? `<div>• Fallos <code>IDaaS Cloud</code>: <strong>${countSysOrIdaasTotal.toLocaleString()}</strong> • <code>520xxxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>AUD</code>: <strong>${countAudTotal.toLocaleString()}</strong> (${countAudCritTotal.toLocaleString()} críticos).</div>`
+      : `<div>• Fallos <code>520xxxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>Tomcat/JVM</code>: <strong>${countTomcatErrTotal.toLocaleString()}</strong> • <code>AUD</code>: <strong>${countAudTotal.toLocaleString()}</strong> (${countAudCritTotal.toLocaleString()} críticos).</div>`;
+    const verdictInfraLine = (isCloud && dbIncidentsReal === 0 && countTomcatErrTotal === 0)
+      ? `<div>• Infraestructura OnPremise (Oracle DB / Tomcat): <strong>N/A — Log descargado desde Entrust IDaaS Cloud</strong> (sin trazas locales de Oracle/Catalina).</div>`
+      : `<div>• Base de datos: <strong>${dbIncidentsReal === 0 ? 'SALUDABLE (0 errores ORA/JDBC)' : dbIncidentsReal.toLocaleString() + ' incidentes de persistencia'}</strong> • Tomcat/JVM: <strong>${countTomcatErrTotal === 0 ? 'SALUDABLE' : countTomcatErrTotal.toLocaleString() + ' fallos críticos'}</strong>.</div>`;
     const executiveVerdictHtml = `
       <div style="background:${verdictBg}; border:1.5px solid ${verdictColor}; border-left:8px solid ${verdictColor}; border-radius:8px; padding:16px 18px; margin-bottom:22px; page-break-inside:avoid; break-inside:avoid;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
@@ -4887,10 +4942,11 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:16px;">
           <div style="font-size:11.5px; color:#1e293b; line-height:1.55;">
+            ${verdictOriginLine}
             <div>• <strong>${usersWithErrorsCount.toLocaleString()}</strong> de <strong>${totalValidUsersCount.toLocaleString()}</strong> usuarios presentan fallas; <strong>${lockedUsersCount.toLocaleString()}</strong> con bloqueo activo${recoveredLockCount > 0 ? ` (<strong>${recoveredLockCount.toLocaleString()}</strong> con bloqueo previo recuperado)` : ''}.</div>
-            <div>• Fallos <code>520xxxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>Tomcat/JVM</code>: <strong>${countTomcatErrTotal.toLocaleString()}</strong> • <code>AUD</code>: <strong>${countAudTotal.toLocaleString()}</strong> (${countAudCritTotal.toLocaleString()} críticos).</div>
+            ${verdictFamiliesLine}
             <div style="font-size:10px; color:#475569; margin-top:2px;">[ALCANCE] Incidentes globales del clúster = <strong>${criticalLogsCount.toLocaleString()}</strong> (incluye contenedor Tomcat/JVM y sistema); fallas atribuibles a usuarios nominales en Censo CSV = <strong>${userFailureScopeTotal.toLocaleString()}</strong>.</div>
-            <div>• Base de datos: <strong>${dbIncidentsReal === 0 ? 'SALUDABLE (0 errores ORA/JDBC)' : dbIncidentsReal.toLocaleString() + ' incidentes de persistencia'}</strong> • Tomcat/JVM: <strong>${countTomcatErrTotal === 0 ? 'SALUDABLE' : countTomcatErrTotal.toLocaleString() + ' fallos críticos'}</strong>.</div>
+            ${verdictInfraLine}
             <div>• Índice de salud de la muestra: <strong>${healthValStr}</strong>.</div>
             <div style="margin-top:8px;"><span style="font-size:10px; font-weight:800; color:#0a3d6d; text-transform:uppercase;">Cuentas a atender primero:</span><br>${priorityUsersHtml}</div>
           </div>
@@ -4952,6 +5008,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let coreFilesCount = 0;
     let auditFilesCount = 0;
     let tomcatFilesCount = 0;
+    let idaasFilesCount = 0;
     let otherFilesCount = 0;
     const enrichedAuditedFiles = [];
 
@@ -4982,6 +5039,11 @@ document.addEventListener('DOMContentLoaded', () => {
         fBadgeBg = '#ffedd5';
         fBadgeColor = '#c2410c';
         tomcatFilesCount++;
+      } else if (isCloud || fLower.includes('import_identityguard') || fLower.includes('auditevents') || fLower.includes('idaas') || fLower.includes('.csv')) {
+        fLayer = isIdaasMigration ? 'Entrust IDaaS Cloud (Log de Migración)' : 'Entrust IDaaS Cloud (Portal IDaaS)';
+        fBadgeBg = '#e0f2fe';
+        fBadgeColor = '#0369a1';
+        idaasFilesCount++;
       } else {
         otherFilesCount++;
       }
@@ -5057,7 +5119,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div style="background:#f0f9ff; border:1px solid #bae6fd; padding:10px 12px; border-radius:6px; font-size:11px;">
             <div style="color:#0369a1; font-size:10px; font-weight:800; text-transform:uppercase;">Total Archivos Auditados</div>
             <div style="font-family:monospace; font-weight:900; font-size:18px; color:#0a3d6d; margin-top:2px;">${auditedFiles.length} Archivos</div>
-            <div style="font-size:9.5px; color:#64748b; margin-top:2px;">Core (${coreFilesCount}) / Otros (${otherFilesCount})</div>
+            <div style="font-size:9.5px; color:#64748b; margin-top:2px;">${idaasFilesCount > 0 ? `IDaaS Cloud (${idaasFilesCount}) / Core (${coreFilesCount})` : `Core (${coreFilesCount}) / Otros (${otherFilesCount})`}</div>
           </div>
           <div style="background:#fef2f2; border:1px solid #fecaca; padding:10px 12px; border-radius:6px; font-size:11px;">
             <div style="color:#b91c1c; font-size:10px; font-weight:800; text-transform:uppercase;">Archivos con Incidentes</div>
@@ -5124,7 +5186,9 @@ document.addEventListener('DOMContentLoaded', () => {
         ? '520xxx Core'
         : (/^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$|JdbcCardRepository|BlobAccess/i.test(code)
           ? 'ORA / JDBC'
-          : (/^(?:TOMCAT_|JVM_)/i.test(code) ? 'Tomcat / JVM' : 'AUD / Sistema Fallo'));
+          : (/^(?:TOMCAT_|JVM_)/i.test(code)
+            ? 'Tomcat / JVM'
+            : (/bulkidentityguard|\.assignedgrid|idaas/i.test(code) ? 'IDaaS Cloud (Migración)' : 'AUD / Sistema Fallo')));
       const rawBDiag520 = getBilingualDiagnostic(diag, code, service, isEn);
       const bDiag = rawBDiag520 ? {
         ...rawBDiag520,
@@ -5238,7 +5302,8 @@ document.addEventListener('DOMContentLoaded', () => {
           <div>
             <div style="font-size:10px; text-transform:uppercase; color:#64748b; font-weight:bold;">${i18n.environmentPlatform}</div>
             <div style="font-size:14px; font-weight:bold; color:#0f172a; margin-top:2px;">${platformDisplay}</div>
-            <div style="margin-top:4px;"><strong>${i18n.versionBuild}</strong> ${escapeHtml(activeClient.version)} (${escapeHtml(activeClient.build)})</div>
+            ${isCloud ? `<div style="margin-top:4px;"><strong>${isEn ? 'Log Source:' : 'Origen del Log:'}</strong> <span style="color:#0369a1; font-weight:800;">${isEn ? 'Downloaded directly from Entrust IDaaS Cloud Console' : 'Descargado directamente desde Entrust IDaaS Cloud (Consola IDaaS)'}</span></div>` : ''}
+            <div style="margin-top:4px;"><strong>${(isCloud && isIdaasMigration && !/idaas|cloud/i.test(activeClient.platform || '')) ? (isEn ? 'Migration Source:' : 'Origen de Migración:') : i18n.versionBuild}</strong> ${escapeHtml(activeClient.version)} (${escapeHtml(activeClient.build)})${(isCloud && isIdaasMigration && !/idaas|cloud/i.test(activeClient.platform || '')) ? ' -&gt; Destino: Entrust IDaaS Cloud' : ''}</div>
             <div><strong>${i18n.analysisScope}</strong> <span style="color:#dc2626; font-weight:bold;">${reportScopeText}</span></div>
           </div>
         </div>
@@ -5273,7 +5338,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div style="height:10px; background:#e2e8f0; border-radius:5px; overflow:hidden; display:flex; margin-bottom:8px;">
               <div style="width:${visualCritPct}%; background:#dc2626;" title="CRITICAL/ERROR"></div>
               <div style="width:${visualWarnPct}%; background:#f59e0b;" title="WARN"></div>
-              <div style="width:${Math.max(5, 100 - visualCritPct - visualWarnPct)}%; background:#0284c7;" title="INFO"></div>
+              <div style="width:${visualInfoPct}%; background:#0284c7;" title="INFO"></div>
             </div>
             <div style="display:flex; justify-content:space-between; font-size:10px; color:#334155;">
               <div><span style="display:inline-block; width:8px; height:8px; background:#dc2626; border-radius:2px; margin-right:4px;"></span> <strong>CRITICAL/ERROR:</strong> ${criticalLogsCount.toLocaleString()} (${formatPctStr(criticalLogsCount, totalCount)})</div>
@@ -5521,6 +5586,9 @@ document.addEventListener('DOMContentLoaded', () => {
     md += `**${isEn ? 'Directed to:' : 'Dirigido a:'}** ${activeClient.contact}\n`;
     md += `**${isEn ? 'Lead Forensic Engineer:' : 'Ingeniero Responsable:'}** ${i18n.signatureName} — IT Servicios\n`;
     md += `**${isEn ? 'Platform & Version:' : 'Plataforma y Versión:'}** ${platformLabel}\n`;
+    if (isCloud) {
+      md += `**${isEn ? 'Log Source:' : 'Origen del Log:'}** ${isEn ? 'Downloaded directly from Entrust IDaaS Cloud Console' : 'Descargado directamente desde Entrust IDaaS Cloud (Consola IDaaS)'}\n`;
+    }
     md += `**${isEn ? 'Audited Files:' : 'Archivos Auditados:'}** ${consolidated.fileCount || 1} ${isEn ? 'File(s) in Consolidated Sample' : 'Archivo(s) en la Muestra Consolidada'}\n`;
     md += `**${isEn ? 'Issue Date:' : 'Fecha de Emisión:'}** ${dateStr}, ${timeStr} hrs\n`;
     md += `**${isEn ? 'Status:' : 'Estatus:'}** ${isEn ? 'OFFICIAL PRELIMINARY AUDIT FINDINGS — STRICTLY CONFIDENTIAL' : 'DOCUMENTO OFICIAL PRELIMINAR DE OBSERVACIONES — CONFIDENCIAL'}\n\n`;
@@ -5871,16 +5939,72 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (isCloud || isMigration) {
+      const countCodeInSession = (targetRe) => {
+        let maxCnt = 0;
+        const scan = (code, cnt) => {
+          if (targetRe.test(String(code || ''))) maxCnt = Math.max(maxCnt, Number(cnt || 0));
+        };
+        (state.globalStreamMetrics?.topCodes || []).forEach(c => scan(c?.code, c?.count));
+        (ctxFm?.codeMatrix || []).forEach(cm => scan(cm?.code, cm?.count));
+        let logHits = 0;
+        targetLogs.forEach(l => {
+          if (targetRe.test(String(l?.entrustCode || ''))) logHits += 1;
+        });
+        return Math.max(maxCnt, logHits);
+      };
+      const dupUserCnt = countCodeInSession(/^bulkidentityguard\.migration\.duplicate_user$/i);
+      const unprocCnt = countCodeInSession(/^bulkidentityguard\.migration\.entry_unprocessed$/i);
+      const pwdExistsCnt = countCodeInSession(/^bulkidentityguard\.add\.error\.password$/i);
+      const gridExistsCnt = countCodeInSession(/^bulkidentityguard\.add\.error\.assignedgrid$/i);
+      const qaExistsCnt = countCodeInSession(/^bulkidentityguard\.add\.error\.qa$/i);
+      const hasSpecificMigCodes = (dupUserCnt > 0 || unprocCnt > 0 || pwdExistsCnt > 0);
+
+      if (dupUserCnt > 0) {
+        if (isEn) {
+          items.push(`<li><strong>Duplicate User Cleanup in IDaaS Migration (<code>bulkidentityguard.migration.duplicate_user</code> — ${dupUserCnt.toLocaleString()} event(s)):</strong> Log downloaded directly from <strong>Entrust IDaaS Cloud</strong> indicating that these usernames already exist in the IDaaS tenant from a prior IdentityGuard record. Cross-check <code>People -&gt; Users</code> in the Entrust IDaaS Admin Console against the source <code>.dat</code> export, consolidate aliases/repositories, and exclude duplicates before re-importing. <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Migration</a></li>`);
+        } else {
+          items.push(`<li><strong>Depuración de Usuarios Duplicados en Migración IDaaS (<code>bulkidentityguard.migration.duplicate_user</code> — ${dupUserCnt.toLocaleString()} eventos):</strong> Log descargado desde <strong>Entrust IDaaS Cloud</strong> indicando que el identificador ya existe en el tenant IDaaS por un registro previo de IdentityGuard. Cruzar <code>People -&gt; Users</code> en la consola de Entrust IDaaS contra el archivo <code>.dat</code>, unificar alias/repositorios y excluir los duplicados antes de re-importar. <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Migration</a></li>`);
+        }
+      }
+      if (unprocCnt > 0) {
+        if (isEn) {
+          items.push(`<li><strong>Fix Unprocessed Entries in IDaaS Import (<code>bulkidentityguard.migration.entry_unprocessed</code> — ${unprocCnt.toLocaleString()} event(s)):</strong> Entrust IDaaS discarded these entries while importing the IdentityGuard migration package. Validate mandatory attribute formats, mapped groups/directories, and special characters in the <code>.dat</code> package, then re-import only the failed subset. <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Migration</a></li>`);
+        } else {
+          items.push(`<li><strong>Corrección de Entradas No Procesadas en Importación IDaaS (<code>bulkidentityguard.migration.entry_unprocessed</code> — ${unprocCnt.toLocaleString()} eventos):</strong> IDaaS descartó estos registros durante la importación del paquete de migración IdentityGuard. Revisar formato de atributos obligatorios, grupos/directorios mapeados y caracteres especiales en el paquete <code>.dat</code> y re-importar únicamente el subconjunto fallido. <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Migration</a></li>`);
+        }
+      }
+      if (pwdExistsCnt > 0) {
+        if (isEn) {
+          items.push(`<li><strong>Accounts with Preexisting Password in Entrust IDaaS (<code>bulkidentityguard.add.error.password</code> — ${pwdExistsCnt.toLocaleString()} event(s)):</strong> These accounts already have an active password in IDaaS Cloud, so the migration engine protected the existing credential. Confirm whether to retain the current Cloud password or apply controlled synchronization/reset (<code>allowPasswordReset=true</code>). <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Authentication &amp; Security</a></li>`);
+        } else {
+          items.push(`<li><strong>Cuentas con Contraseña Preexistente en Entrust IDaaS (<code>bulkidentityguard.add.error.password</code> — ${pwdExistsCnt.toLocaleString()} eventos):</strong> Las cuentas ya poseen una contraseña activa en IDaaS Cloud, por lo que el motor de migración protegió la credencial vigente. Validar si se conserva la contraseña Cloud actual o si se aplica sincronización/restablecimiento controlado (<code>allowPasswordReset=true</code>). <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Authentication &amp; Security</a></li>`);
+        }
+      }
+      if (gridExistsCnt > 0 || !hasSpecificMigCodes) {
+        if (isEn) {
+          items.push(`<li><strong>Grid Card Overwrite Policy (overwriteExistingGrid=true):</strong> In bulk provisioning workflows targeting preexisting users with assigned Grid cards, configure <code>overwriteExistingGrid=true</code> to prevent <code>bulkidentityguard.add.error.assignedgrid</code> rejection. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Bulk Operations</a></li>`);
+        } else {
+          items.push(`<li><strong>Sobrescritura de Tarjetas Grid (overwriteExistingGrid=true):</strong> En tareas de aprovisionamiento masivo de usuarios preexistentes con tarjeta Grid asignada, configure la directiva <code>overwriteExistingGrid=true</code> para evitar el rechazo <code>bulkidentityguard.add.error.assignedgrid</code>. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Bulk Operations</a></li>`);
+        }
+      }
+      if (qaExistsCnt > 0 || !hasSpecificMigCodes) {
+        if (isEn) {
+          items.push(`<li><strong>Question &amp; Answer Schema Updates (updateExistingCredentials=true):</strong> For users who have enrolled secret questions, enable <code>updateExistingCredentials=true</code> in the connector configuration to avoid <code>bulkidentityguard.add.error.qa</code> collision. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: People &amp; Access</a></li>`);
+        } else {
+          items.push(`<li><strong>Actualización de Esquema de Preguntas y Respuestas (updateExistingCredentials=true):</strong> Para usuarios que ya poseen preguntas secretas enroladas, habilite <code>updateExistingCredentials=true</code> en la configuración del conector o lote para actualizar las credenciales sin colisión <code>bulkidentityguard.add.error.qa</code>. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: People &amp; Access</a></li>`);
+        }
+      }
+      if (!hasSpecificMigCodes) {
+        if (isEn) {
+          items.push(`<li><strong>Password Synchronization &amp; LDAP Policies (allowPasswordReset=true):</strong> Audit password policies and enable <code>allowPasswordReset=true</code> when bulk user password renewals are requested on the IDaaS tenant. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Authentication &amp; Security</a></li>`);
+        } else {
+          items.push(`<li><strong>Sincronización de Contraseñas y Políticas LDAP (allowPasswordReset=true):</strong> Verifique las políticas de contraseñas y habilite la directiva <code>allowPasswordReset=true</code> cuando se requiera actualización masiva de contraseñas de usuarios en el tenant de IDaaS. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Authentication &amp; Security</a></li>`);
+        }
+      }
       if (isEn) {
-        items.push(`<li><strong>Grid Card Overwrite Policy (overwriteExistingGrid=true):</strong> In bulk provisioning workflows targeting preexisting users with assigned Grid cards, configure <code>overwriteExistingGrid=true</code> to prevent <code>bulkidentityguard.add.error.assignedgrid</code> rejection. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Bulk Operations</a></li>`);
-        items.push(`<li><strong>Question & Answer Schema Updates (updateExistingCredentials=true):</strong> For users who have enrolled secret questions, enable <code>updateExistingCredentials=true</code> in the connector configuration to avoid <code>bulkidentityguard.add.error.qa</code> collision. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: People & Access</a></li>`);
-        items.push(`<li><strong>Password Synchronization & LDAP Policies (allowPasswordReset=true):</strong> Audit password policies and enable <code>allowPasswordReset=true</code> when bulk user password renewals are requested on the IDaaS tenant. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Authentication & Security</a></li>`);
-        items.push(`<li><strong>Batch Size Optimization & Ingestion Chunking:</strong> We recommend segmenting bulk ingestion files into batches of 50,000 to 100,000 records to optimize ingestion throughput and avoid IDaaS API timeouts. <a href="https://docs.trustedauth.com/developer/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Entrust IDaaS Official Docs: Developer API Reference</a></li>`);
+        items.push(`<li><strong>Batch Size Optimization &amp; Post-Migration Validation:</strong> Segment bulk ingestion files into blocks of 50,000 to 100,000 records to avoid IDaaS API timeouts and validate migrated authenticators in the IDaaS Console before cutover. <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Migration Guide</a> • <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Bulk Operations</a></li>`);
       } else {
-        items.push(`<li><strong>Sobrescritura de Tarjetas Grid (overwriteExistingGrid=true):</strong> En tareas de aprovisionamiento masivo de usuarios preexistentes con tarjeta Grid asignada, configure la directiva <code>overwriteExistingGrid=true</code> para evitar el rechazo <code>bulkidentityguard.add.error.assignedgrid</code>. <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Bulk Operations</a></li>`);
-        items.push(`<li><strong>Actualización de Esquema de Preguntas y Respuestas (updateExistingCredentials=true):</strong> Para usuarios que ya poseen preguntas secretas enroladas, habilite <code>updateExistingCredentials=true</code> en la configuración del conector o lote para actualizar las credenciales sin colisión <code>bulkidentityguard.add.error.qa</code>. <a href="https://docs.trustedauth.com/docs/people-and-access/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: People & Access</a></li>`);
-        items.push(`<li><strong>Sincronización de Contraseñas y Políticas LDAP (allowPasswordReset=true):</strong> Verifique las políticas de contraseñas y habilite la directiva <code>allowPasswordReset=true</code> cuando se requiera actualización masiva de contraseñas de usuarios en el tenant de IDaaS. <a href="https://docs.trustedauth.com/docs/authentication-and-security/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Authentication & Security</a></li>`);
-        items.push(`<li><strong>Optimización y Fraccionamiento de Lotes de Carga:</strong> Se recomienda segmentar los paquetes masivos de carga en bloques de 50.000 a 100.000 registros para optimizar el rendimiento del motor de ingesta y evitar latencias en la API de IDaaS. <a href="https://docs.trustedauth.com/developer/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Documentación Oficial Entrust IDaaS: Developer API Reference</a></li>`);
+        items.push(`<li><strong>Optimización de Lotes y Validación Post-Migración IDaaS:</strong> Segmente los paquetes masivos en bloques de 50.000 a 100.000 registros para evitar timeouts en la API de IDaaS y valide los autenticadores migrados en la consola antes del corte definitivo. <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Guía de Migración</a> • <a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold;">Bulk Operations</a></li>`);
       }
     }
 
@@ -9007,6 +9131,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       other: { name: '⚙️ Otros Componentes del Sistema', files: [], count: 0, errors: 0, icon: '⚙️' }
     };
 
+    const isCloudSession = isActualCloudSample();
     files.forEach(f => {
       const fn = (f.name || '').toLowerCase();
       if (fn.includes('sam_system') || fn.includes('sam_audit') || fn.includes('sam.')) {
@@ -9025,7 +9150,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         layers.tomcat.files.push(f);
         layers.tomcat.count += (f.count || 0);
         layers.tomcat.errors += (f.realErrors || 0);
-      } else if (fn.includes('import_identityguard') || fn.includes('auditevents') || fn.includes('.csv') || fn.includes('idaas')) {
+      } else if (isCloudSession || fn.includes('import_identityguard') || fn.includes('auditevents') || fn.includes('.csv') || fn.includes('idaas')) {
         layers.idaas.files.push(f);
         layers.idaas.count += (f.count || 0);
         layers.idaas.errors += (f.realErrors || 0);
@@ -9131,7 +9256,13 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
           uIps = ipSet.size;
         }
         const ramTraces = (state.logs || []).length;
+        const isCloudVol = isActualCloudSample();
+        const isIdaasMigVol = isIdaasMigrationSample();
+        const cloudOriginBadge = isCloudVol
+          ? `<span style="background:rgba(14,165,233,0.14); color:#0284c7; border:1px solid rgba(14,165,233,0.35); padding:1px 8px; border-radius:999px; font-weight:800;">☁️ Log descargado desde Entrust IDaaS Cloud${isIdaasMigVol ? ' (Migración)' : ''}</span>`
+          : '';
         volBarEl.innerHTML = `
+          ${cloudOriginBadge}
           <span>📁 Archivos: <strong>${fileCount}</strong></span>
           <span>🖥️ Servidores: <strong>${srvCount}</strong></span>
           <span>📊 Registros: <strong>${total.toLocaleString()}</strong></span>
@@ -9182,8 +9313,13 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     const tomcatCount = Object.values(metrics.codeMapTomcat || {}).reduce((a, b) => a + b, 0);
     const otherSysCount = Object.values(metrics.codeMapOther || {}).reduce((a, b) => a + b, 0) + tomcatCount;
     const card4Count = isCloud ? idaasCount : otherSysCount;
+    const isIdaasMigration = isIdaasMigrationSample();
     const healthPlatSub = document.getElementById('health-platform-sub');
-    if (healthPlatSub) healthPlatSub.textContent = isCloud ? 'Entrust IDaaS Cloud' : 'IdentityGuard OnPremise';
+    if (healthPlatSub) {
+      healthPlatSub.textContent = isCloud
+        ? (isIdaasMigration ? 'Entrust IDaaS Cloud (Log descargado de IDaaS)' : 'Entrust IDaaS Cloud (Portal IDaaS)')
+        : 'IdentityGuard OnPremise';
+    }
     const idaasEl = document.getElementById('idaas-events-count');
     const idaasBadge = document.getElementById('idaas-rate-badge');
     const idaasBar = document.getElementById('idaas-progress-bar');
