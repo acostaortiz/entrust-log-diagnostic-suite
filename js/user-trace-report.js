@@ -566,7 +566,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
             patternCategory: su.patternCategory || '',
             rootCause: su.rootCause || '',
             firstTimestamp: su.firstSeen || '',
-            lastTimestamp: su.lastSeen || ''
+            lastTimestamp: su.lastSeen || '',
+            firstLine: Number(su.firstLine || 0)
           };
         });
       }
@@ -2443,7 +2444,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         sequence: seq,
         sampleLogs: [],
         firstTimestamp: su.firstSeen || '',
-        lastTimestamp: su.lastSeen || ''
+        lastTimestamp: su.lastSeen || '',
+        firstLine: Number(su.firstLine || 0)
       };
       this.classifyUserSequence(uStat);
       if (typeof su.isLocked === 'boolean') {

@@ -47,7 +47,7 @@ os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 SERVER_CODE_VERSION = 'v3.19.0'
-STATS_SCHEMA_VERSION = 'v3.19.0-b634'
+STATS_SCHEMA_VERSION = 'v3.19.0-b636'
 STATS_MIGRATION_LOCK = threading.Lock()
 INDEXING_LOCK = threading.Lock()
 UPLOAD_JOBS_LOCK = threading.Lock()
@@ -3323,7 +3323,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 }
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
             conn.commit()
             conn.close()
             conn = None
@@ -3350,7 +3350,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 try:
                     cur = conn.cursor()
                     cur.execute('DELETE FROM logs WHERE line_num >= ?', (file_start_line,))
-                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
+                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
                     conn.commit()
                 except Exception as rb_err:
                     print(f"Error en rollback parcial de {actual_display_name}: {rb_err}")
@@ -5477,7 +5477,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                                 cur.execute(
                                     "DELETE FROM server_stats WHERE key IN "
-                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')"
+                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')"
                                 )
                                 conn.commit()
                             else:
@@ -5701,7 +5701,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             client_display = stats_cached.get('client') or client_param or 'Entrust Client'
             stats_obj = recompute_sqlite_stats_obj(cur, db, client_display, remaining)
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
             conn.commit()
             conn.close()
 
@@ -6364,7 +6364,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'INSERT OR REPLACE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
                     (acct_key, ch_name, segment, m_type, notes),
                 )
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
             conn.commit()
             cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
             rows = [
@@ -6411,7 +6411,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             if not refresh:
-                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v11'")
+                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v12'")
                 cached_row = cur.fetchone()
                 if cached_row and cached_row[0]:
                     cached_payload = json.loads(cached_row[0])
@@ -6440,7 +6440,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             cur.execute('''
                 SELECT subject_name, event_type, event_outcome, COUNT(1) as cnt,
                        MIN(event_time) as first_t, MAX(event_time) as last_t, MAX(source_ip) as sample_ip,
-                       MAX(line_num) as max_ln
+                       MAX(line_num) as max_ln, MIN(line_num) as min_ln
                 FROM logs
                 GROUP BY subject_name, event_type, event_outcome
             ''')
@@ -6460,11 +6460,12 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             filtered_noise_users = set()
             filtered_noise_events = 0
 
-            for subj, etype, outcome, cnt, first_t, last_t, sample_ip, max_ln in agg_rows:
+            for subj, etype, outcome, cnt, first_t, last_t, sample_ip, max_ln, min_ln in agg_rows:
                 code = (etype or 'SYSTEM_LOG').strip()
                 out_str = (outcome or 'SUCCESS').upper()
                 is_err = ('FAIL' in out_str) or ('ERR' in out_str)
                 ln_val = int(max_ln or 0)
+                min_ln_val = int(min_ln or 0)
 
                 if code not in code_map:
                     kind = 'SYSTEM_EVENT'
@@ -6485,10 +6486,13 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                         'failCount': 0,
                         'successCount': 0,
                         'systemOnlyCount': 0,
+                        'sampleLine': min_ln_val,
                         'usersDict': {}
                     }
 
                 c_entry = code_map[code]
+                if min_ln_val > 0 and (c_entry.get('sampleLine', 0) == 0 or min_ln_val < c_entry['sampleLine']):
+                    c_entry['sampleLine'] = min_ln_val
                 c_entry['totalInteractions'] += cnt
                 if is_err:
                     c_entry['failCount'] += cnt
@@ -6519,6 +6523,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                             'lastLockLine': 0,
                             'lastFailLine': 0,
                             'lastSuccessLine': 0,
+                            'firstLine': min_ln_val,
                             'lastFailTime': '',
                             'lastLockTime': '',
                             'lastSuccessTime': '',
@@ -6528,6 +6533,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                             'codes': {}
                         }
                     u_entry = users_map[subj_str]
+                    if min_ln_val > 0 and (u_entry.get('firstLine', 0) == 0 or min_ln_val < u_entry['firstLine']):
+                        u_entry['firstLine'] = min_ln_val
                     u_entry['total'] += cnt
                     if is_err:
                         u_entry['errors'] += cnt
@@ -6770,6 +6777,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'hasLockCode': has_lock_code,
                     'firstSeen': u['firstSeen'],
                     'lastSeen': u['lastSeen'],
+                    'firstLine': int(u.get('firstLine') or 0),
                     'ips': list(u['ips'])[:5],
                     'codes': u['codes'],
                     'patternCategory': pattern_category,
@@ -6785,7 +6793,31 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 reverse=True
             )
 
-            # 5. Finalize Code & Audit Pattern Matrix (Code <-> Users & Interactions)
+            # 5. Finalize Code & Audit Pattern Matrix (Code <-> Users & Interactions) + real sample evidence
+            sample_line_nums = sorted({
+                int(c_val.get('sampleLine') or 0)
+                for c_val in code_map.values()
+                if int(c_val.get('sampleLine') or 0) > 0
+            })[:300]
+            sample_rows_map = {}
+            if sample_line_nums:
+                intervals, interval_starts = _load_session_file_intervals(cur)
+                for chunk_start in range(0, len(sample_line_nums), 200):
+                    chunk = sample_line_nums[chunk_start:chunk_start + 200]
+                    ph = ','.join('?' for _ in chunk)
+                    cur.execute(
+                        f'SELECT line_num, event_time, raw FROM logs WHERE line_num IN ({ph})',
+                        chunk,
+                    )
+                    for ln_num, ev_t, raw_txt in cur.fetchall():
+                        _, src_file = _resolve_line_source(int(ln_num), intervals, interval_starts)
+                        sample_rows_map[int(ln_num)] = {
+                            'sampleLine': int(ln_num),
+                            'sampleTime': str(ev_t or '-').strip() or '-',
+                            'sampleRaw': str(raw_txt or '')[:240],
+                            'sampleFile': src_file or '',
+                        }
+
             code_matrix = []
             for c_key, c_val in code_map.items():
                 sorted_c_users = sorted(
@@ -6793,6 +6825,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     key=lambda x: (x['count'], x['errors']),
                     reverse=True
                 )
+                s_ln = int(c_val.get('sampleLine') or 0)
+                s_info = sample_rows_map.get(s_ln) or {}
                 code_matrix.append({
                     'code': c_val['code'],
                     'kind': c_val['kind'],
@@ -6800,6 +6834,10 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'failCount': c_val['failCount'],
                     'successCount': c_val['successCount'],
                     'systemOnlyCount': c_val['systemOnlyCount'],
+                    'sampleLine': s_info.get('sampleLine') or s_ln,
+                    'sampleTime': s_info.get('sampleTime') or '-',
+                    'sampleRaw': s_info.get('sampleRaw') or '',
+                    'sampleFile': s_info.get('sampleFile') or '',
                     'uniqueUsersCount': len(sorted_c_users),
                     'users': sorted_c_users[:150]
                 })
@@ -7239,7 +7277,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
 
             try:
-                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v11', json.dumps(result_payload, ensure_ascii=False)))
+                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v12', json.dumps(result_payload, ensure_ascii=False)))
                 conn.commit()
             except Exception:
                 pass
