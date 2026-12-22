@@ -47,7 +47,7 @@ os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 SERVER_CODE_VERSION = 'v3.19.0'
-STATS_SCHEMA_VERSION = 'v3.19.0'
+STATS_SCHEMA_VERSION = 'v3.19.0-b634'
 STATS_MIGRATION_LOCK = threading.Lock()
 INDEXING_LOCK = threading.Lock()
 UPLOAD_JOBS_LOCK = threading.Lock()
@@ -2489,6 +2489,37 @@ def _migrate_legacy_sqlite_rows(cur):
         )
         repaired_count += len(updates)
 
+    cur.execute(
+        "SELECT line_num, raw, event_type, event_outcome, subject_name, message, source_ip "
+        "FROM logs "
+        "WHERE raw IS NOT NULL AND raw != '' "
+        "AND ("
+        "  (event_type = 'SYSTEM_LOG' AND (LOWER(raw) LIKE '%import identityguard migration%' OR LOWER(raw) LIKE '%identityguard migration:%'))"
+        "  OR LOWER(COALESCE(subject_name, '')) = 'entry'"
+        ")"
+    )
+    idaas_legacy_rows = cur.fetchall()
+    idaas_updates = []
+    for ln, raw_txt, old_type, old_out, old_subj, old_msg, old_ip in idaas_legacy_rows:
+        raw_s = str(raw_txt or '')
+        first_line = raw_s.splitlines()[0] if raw_s else raw_s
+        parsed, _ = parse_line_meta_for_db(first_line, ln, last_seen_ts='')
+        if not parsed:
+            continue
+        new_subj = parsed[2] or old_subj
+        new_type = parsed[3] or old_type
+        new_out = parsed[4] or old_out
+        new_msg = old_msg if '\n' in raw_s else (parsed[5] or old_msg)
+        new_ip = parsed[6] or old_ip
+        if new_type != old_type or new_out != old_out or new_subj != old_subj:
+            idaas_updates.append((new_subj, new_type, new_out, new_msg, new_ip, ln))
+    if idaas_updates:
+        cur.executemany(
+            'UPDATE logs SET subject_name = ?, event_type = ?, event_outcome = ?, message = ?, source_ip = ? WHERE line_num = ?',
+            idaas_updates,
+        )
+        repaired_count += len(idaas_updates)
+
     return repaired_count
 
 
@@ -3292,7 +3323,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 }
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
             conn.commit()
             conn.close()
             conn = None
@@ -3319,7 +3350,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 try:
                     cur = conn.cursor()
                     cur.execute('DELETE FROM logs WHERE line_num >= ?', (file_start_line,))
-                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
+                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
                     conn.commit()
                 except Exception as rb_err:
                     print(f"Error en rollback parcial de {actual_display_name}: {rb_err}")
@@ -3878,17 +3909,24 @@ def _compute_channel_telemetry(cur, users_map, total_logs):
         if err > 0 and len(sent['sampleUsers']) < 12:
             sent['sampleUsers'].append({'user': uname, 'total': tot, 'errors': err})
 
-        if ('/' not in uname) and not matched_acct:
+        codes_dict = u_obj.get('codes') or {}
+        is_only_idaas_mig = bool(codes_dict) and all(str(ck).lower().startswith('bulkidentityguard') for ck in codes_dict.keys())
+        if ('/' not in uname) and not matched_acct and not is_only_idaas_mig:
             dir_fail = sum(
                 int(cv.get('total', 0) or 0)
-                for ck, cv in (u_obj.get('codes') or {}).items()
+                for ck, cv in codes_dict.items()
                 if ck in ('5205003', '5205002', '5205138', '5205139')
             )
-            if dir_fail > 0 or err > 0:
-                cnt_dir = dir_fail if dir_fail > 0 else err
+            non_mig_err = sum(
+                int(cv.get('errors', 0) or 0)
+                for ck, cv in codes_dict.items()
+                if not str(ck).lower().startswith('bulkidentityguard')
+            )
+            if dir_fail > 0 or non_mig_err > 0:
+                cnt_dir = dir_fail if dir_fail > 0 else non_mig_err
                 unprefixed_5205003_fails += cnt_dir
-                for ck, cv in (u_obj.get('codes') or {}).items():
-                    if ck in ('5205003', '5205002', '5205138', '5205139') or int(cv.get('errors', 0) or 0) > 0:
+                for ck, cv in codes_dict.items():
+                    if ck in ('5205003', '5205002', '5205138', '5205139') or (not str(ck).lower().startswith('bulkidentityguard') and int(cv.get('errors', 0) or 0) > 0):
                         unprefixed_5205003_codes[ck] += int(cv.get('total', 0) or 0)
                 if len(unprefixed_5205003_users) < 25:
                     unprefixed_5205003_users.append({'user': uname, 'total': tot, 'errors': err})
@@ -3937,7 +3975,11 @@ def _compute_channel_telemetry(cur, users_map, total_logs):
         'integrators': integrators_out,
         'segments': segments_out,
         'unprefixed5205003': {
-            'uniqueUsers': len([u for u, uo in users_map.items() if ('/' not in u) and not (acct_catalog.get(u.lower()))]),
+            'uniqueUsers': len([
+                u for u, uo in users_map.items()
+                if ('/' not in u) and not (acct_catalog.get(u.lower()))
+                and not (bool(uo.get('codes')) and all(str(ck).lower().startswith('bulkidentityguard') for ck in (uo.get('codes') or {}).keys()))
+            ]),
             'totalFailures': unprefixed_5205003_fails,
             'sampleUsers': unprefixed_5205003_users[:15],
             'topCodes': [{'code': ck, 'count': cn} for ck, cn in unprefixed_5205003_codes.most_common(6)],
@@ -5435,7 +5477,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                                 cur.execute(
                                     "DELETE FROM server_stats WHERE key IN "
-                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')"
+                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')"
                                 )
                                 conn.commit()
                             else:
@@ -5659,7 +5701,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             client_display = stats_cached.get('client') or client_param or 'Entrust Client'
             stats_obj = recompute_sqlite_stats_obj(cur, db, client_display, remaining)
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
             conn.commit()
             conn.close()
 
@@ -6322,7 +6364,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'INSERT OR REPLACE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
                     (acct_key, ch_name, segment, m_type, notes),
                 )
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11')")
             conn.commit()
             cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
             rows = [
@@ -6369,7 +6411,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             if not refresh:
-                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v10'")
+                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v11'")
                 cached_row = cur.fetchone()
                 if cached_row and cached_row[0]:
                     cached_payload = json.loads(cached_row[0])
@@ -7197,7 +7239,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
 
             try:
-                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v10', json.dumps(result_payload, ensure_ascii=False)))
+                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v11', json.dumps(result_payload, ensure_ascii=False)))
                 conn.commit()
             except Exception:
                 pass

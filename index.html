@@ -17,7 +17,7 @@
   <script src="js/html2pdf.bundle.min.js" defer></script>
 
   <!-- CSS -->
-  <link rel="stylesheet" href="css/styles.css?v=628.0">
+  <link rel="stylesheet" href="css/styles.css?v=3190_b634">
 </head>
 <body>
 
@@ -38,7 +38,7 @@
         <div>
           <div class="brand-subtitle" style="display:flex; align-items:center; gap:8px;">
             <span>Suite de Diagnóstico — Entrust IdentityGuard OnPremise</span>
-            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.19.0 (Build 633)</span>
+            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.19.0 (Build 634)</span>
           </div>
         </div>
       </div>
@@ -426,7 +426,7 @@
         <!-- Widget Top Códigos 520xxx -->
         <div class="glass-card" style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:10px; padding:18px;">
           <div class="card-header flex-between" style="margin-bottom:12px;">
-            <div class="card-title text-cyan" style="font-size:0.92rem; font-weight:700; display:flex; align-items:center; gap:8px;">
+            <div id="top-codes-card-title" class="card-title text-cyan" style="font-size:0.92rem; font-weight:700; display:flex; align-items:center; gap:8px;">
               Top Códigos de Error [520xxx] Detectados
             </div>
             <span style="font-size:0.72rem; color:var(--text-muted);">Impacto Forense</span>
@@ -1194,66 +1194,74 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
 
   <!-- MODAL INFORME DE DIAGNÓSTICO PRELIMINAR EJECUTIVO (PRINTABLE) -->
   <div class="modal-overlay" id="exec-report-modal">
-    <div class="modal-content" style="max-width: 980px;">
-      <div class="card-header flex-between" style="border-bottom:1px solid var(--border-color); padding-bottom:14px; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
-        <div>
-          <div class="card-title text-cyan" style="font-size:1.15rem; font-weight:700; display:flex; align-items:center; gap:8px;">
-            📄 Informe Oficial de Incidentes Entrust
+    <div class="modal-content rpt-modal-shell">
+      <div class="rpt-modal-chrome">
+        <div class="rpt-chrome-top">
+          <div class="rpt-chrome-brand">
+            <div class="rpt-chrome-icon">IT</div>
+            <div>
+              <div id="report-modal-header-title" class="rpt-chrome-title">Informe Oficial de Incidentes Entrust</div>
+              <div id="report-modal-header-subtitle" class="rpt-chrome-subtitle">IT SERVICIOS DE VENEZUELA — Documento Pericial y Auditoría Forense Certificada</div>
+            </div>
           </div>
-          <div style="font-size:0.75rem; color:var(--text-muted);">IT SERVICIOS DE VENEZUELA — Documento Pericial y Auditoría Forense Certificada</div>
+
+          <div class="rpt-chrome-controls">
+            <!-- SELECTOR DE IDIOMA BILINGÜE (ES / EN) -->
+            <div class="rpt-seg-group" title="Seleccionar Idioma del Informe / Select Report Language">
+              <button class="rpt-seg-btn active" id="btn-report-lang-es" style="background:#0284c7; color:#fff;" title="Generar Informe en Español">ES</button>
+              <button class="rpt-seg-btn" id="btn-report-lang-en" title="Generate Report in English">EN</button>
+            </div>
+
+            <!-- SELECTOR DE VISTA DEL INFORME -->
+            <div class="rpt-seg-group" title="Elegir qué secciones mostrar, imprimir y exportar">
+              <button class="rpt-seg-btn" id="btn-rpt-view-exec" onclick="window.setReportViewMode('exec')">🎯 Ejecutivo</button>
+              <button class="rpt-seg-btn" id="btn-rpt-view-users" onclick="window.setReportViewMode('users')">👥 Usuarios</button>
+              <button class="rpt-seg-btn" id="btn-rpt-view-db" onclick="window.setReportViewMode('db')">🗄️ Base de Datos</button>
+              <button class="rpt-seg-btn active" id="btn-rpt-view-full" onclick="window.setReportViewMode('full')" style="background:#0284c7; color:#fff;">📚 Completo</button>
+            </div>
+
+            <button class="rpt-btn-close" id="btn-close-exec-report" title="Cerrar informe">✕ Cerrar</button>
+          </div>
         </div>
 
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <!-- SELECTOR DE IDIOMA BILINGÜE (ES / EN) -->
-          <div style="display:flex; background:var(--bg-primary); border:1.5px solid var(--border-color); border-radius:6px; padding:2px; gap:2px; align-items:center; box-shadow:0 1px 3px rgba(0,0,0,0.1);" title="Seleccionar Idioma del Informe / Select Report Language">
-            <button class="btn" id="btn-report-lang-es" style="background:#0284c7; color:#fff; font-size:0.75rem; padding:4px 9px; font-weight:800; border-radius:4px; border:none; cursor:pointer;" title="Generar Informe en Español">🇪🇸 ES</button>
-            <button class="btn" id="btn-report-lang-en" style="background:transparent; color:var(--text-muted); font-size:0.75rem; padding:4px 9px; font-weight:800; border-radius:4px; border:none; cursor:pointer;" title="Generate Report in English">🇺🇸 EN</button>
-          </div>
-
-          <!-- SELECTOR DE VISTA DEL INFORME -->
-          <div style="display:flex; background:var(--bg-primary); border:1.5px solid var(--border-color); border-radius:6px; padding:2px; gap:2px; align-items:center;" title="Elegir qué secciones mostrar, imprimir y exportar">
-            <button class="btn" id="btn-rpt-view-exec" onclick="window.setReportViewMode('exec')" style="background:transparent; font-size:0.75rem; padding:4px 9px; font-weight:800; border:none; border-radius:4px; cursor:pointer;">🎯 Ejecutivo</button>
-            <button class="btn" id="btn-rpt-view-users" onclick="window.setReportViewMode('users')" style="background:transparent; font-size:0.75rem; padding:4px 9px; font-weight:800; border:none; border-radius:4px; cursor:pointer;">👥 Usuarios</button>
-            <button class="btn" id="btn-rpt-view-db" onclick="window.setReportViewMode('db')" style="background:transparent; font-size:0.75rem; padding:4px 9px; font-weight:800; border:none; border-radius:4px; cursor:pointer;">🗄️ Base de Datos</button>
-            <button class="btn" id="btn-rpt-view-full" onclick="window.setReportViewMode('full')" style="background:#0284c7; color:#fff; font-size:0.75rem; padding:4px 9px; font-weight:800; border:none; border-radius:4px; cursor:pointer;">📚 Completo</button>
-          </div>
-
-          <!-- GRUPO 1: DESCARGAS PDF EJECUTIVAS -->
-          <div style="display:flex; background:var(--bg-primary); border:1px solid var(--border-color); border-radius:6px; padding:2px; gap:2px;">
-            <button class="btn btn-primary" id="btn-download-pdf-exec-report" style="background:#0a3d6d; border:none; color:#fff; font-size:0.78rem; padding:6px 12px; font-weight:600; border-radius:4px;" title="Descargar Informe Técnico Completo en PDF">
+        <div class="rpt-chrome-actions">
+          <!-- GRUPO 1: EXPORTACIONES EJECUTIVAS PRINCIPALES -->
+          <div class="rpt-action-cluster">
+            <button class="rpt-act-btn rpt-act-btn-pdf" id="btn-download-pdf-exec-report" title="Descargar Informe Técnico Completo en PDF">
               📥 Descargar PDF
             </button>
-            <button class="btn" id="btn-download-onepage-exec-report" style="background:transparent; border:none; color:#f43f5e; font-size:0.78rem; padding:6px 10px; font-weight:600; border-radius:4px;" title="Generar lámina ejecutiva de 1 sola página PDF para Vicepresidencia y Gerencia de TI">
+            <button class="rpt-act-btn rpt-act-btn-vp" id="btn-download-onepage-exec-report" title="Generar lámina ejecutiva de 1 sola página PDF para Vicepresidencia y Gerencia de TI">
               📄 Lámina VP (1 Pág)
             </button>
-            <button class="btn" id="btn-download-delivery-zip" style="background:#047857; border:none; color:#fff; font-size:0.78rem; padding:6px 10px; font-weight:600; border-radius:4px;" title="Descargar Paquete de Entrega Cliente (.ZIP con Informe, CSVs y MANIFEST_SHA256.txt)">
+            <button class="rpt-act-btn rpt-act-btn-zip" id="btn-download-delivery-zip" title="Descargar Paquete de Entrega Cliente (.ZIP con Informe, CSVs y MANIFEST_SHA256.txt)">
               📦 Paquete (.ZIP)
             </button>
           </div>
 
-                    <!-- GRUPO 2: FORMATOS DE DATOS -->
-          <div style="display:flex; background:var(--bg-primary); border:1px solid var(--border-color); border-radius:6px; padding:2px; gap:3px; align-items:center;">
-            <button class="btn" id="btn-download-docx-exec-report" style="background:rgba(2, 132, 199, 0.1); border:1px solid rgba(2, 132, 199, 0.3); color:#0284c7; font-weight:700; font-size:0.78rem; padding:6px 10px; border-radius:4px; cursor:pointer;" title="Exportar Documento Oficial a Microsoft Word (.docx)">
+          <span class="rpt-toolbar-divider" aria-hidden="true"></span>
+
+          <!-- GRUPO 2: FORMATOS EDITABLES & DATOS -->
+          <div class="rpt-action-cluster">
+            <button class="rpt-act-btn rpt-act-btn-docx" id="btn-download-docx-exec-report" title="Exportar Documento Oficial a Microsoft Word (.docx)">
               📝 Word (.docx)
             </button>
-            <button class="btn" id="btn-download-excel-exec-report" style="background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.3); color:#10b981; font-weight:700; font-size:0.78rem; padding:6px 10px; border-radius:4px; cursor:pointer;" title="Descargar Matriz y Resumen en Excel Multitabla (.xls)">
+            <button class="rpt-act-btn rpt-act-btn-xls" id="btn-download-excel-exec-report" title="Descargar Matriz y Resumen en Excel Multitabla (.xls)">
               📗 Excel (.xls)
             </button>
-            <button class="btn" id="btn-download-html-exec-report" style="background:transparent; border:none; color:var(--text-main); font-size:0.78rem; padding:6px 8px; border-radius:4px; cursor:pointer;" title="Exportar HTML Autónomo">🌐 HTML</button>
-            <button class="btn" id="btn-download-csv-exec-report" style="background:transparent; border:none; color:var(--text-main); font-size:0.78rem; padding:6px 8px; border-radius:4px; cursor:pointer;" title="Exportar Excel CSV">📊 CSV</button>
-            <button class="btn" id="btn-download-exec-report-md" style="background:transparent; border:none; color:var(--text-main); font-size:0.78rem; padding:6px 8px; border-radius:4px; cursor:pointer;" title="Descargar archivo Markdown .MD">📑 .MD</button>
+            <button class="rpt-act-btn rpt-act-btn-ghost" id="btn-download-html-exec-report" title="Exportar HTML Autónomo">🌐 HTML</button>
+            <button class="rpt-act-btn rpt-act-btn-ghost" id="btn-download-csv-exec-report" title="Exportar Excel CSV">📊 CSV</button>
+            <button class="rpt-act-btn rpt-act-btn-ghost" id="btn-download-exec-report-md" title="Descargar archivo Markdown .MD">📑 .MD</button>
           </div>
 
-          <!-- GRUPO 3: ACCIONES RÁPIDAS -->
-          <div style="display:flex; gap:4px;">
-            <button class="btn" id="btn-copy-exec-report-md" style="background:var(--bg-primary); border:1px solid var(--border-color); color:var(--text-main); font-size:0.78rem; padding:6px 10px; border-radius:6px;" title="Copiar informe en texto estructurado">📋 Copiar</button>
-            <button class="btn" id="btn-print-exec-report" style="background:var(--bg-primary); border:1px solid var(--border-color); color:var(--text-main); font-size:0.78rem; padding:6px 10px; border-radius:6px;" title="Imprimir Informe">🖨️ Imprimir</button>
-            <button class="btn" id="btn-close-exec-report" style="background:rgba(239, 68, 68, 0.1); border:1px solid rgba(239, 68, 68, 0.4); color:#ef4444; font-size:0.78rem; padding:6px 12px; border-radius:6px; font-weight:bold;">✖ Cerrar</button>
+          <!-- GRUPO 3: UTILIDADES -->
+          <div class="rpt-action-cluster rpt-action-cluster-right">
+            <button class="rpt-act-btn rpt-act-btn-ghost" id="btn-copy-exec-report-md" title="Copiar informe en texto estructurado">📋 Copiar</button>
+            <button class="rpt-act-btn rpt-act-btn-ghost" id="btn-print-exec-report" title="Imprimir Informe">🖨️ Imprimir</button>
           </div>
         </div>
       </div>
 
-      <div id="exec-report-container">
+      <div id="exec-report-container" class="rpt-modal-body">
         <!-- Renderizado dinámico del informe corporativo -->
       </div>
     </div>
@@ -1829,7 +1837,7 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
   <script src="js/user-trace-report.js?v=3190_b633"></script>
   <script src="js/crypto-auditor.js?v=550.0"></script>
   <script src="js/pcap-analyzer.js?v=608.0"></script>
-  <script src="js/app.js?v=3190_b633"></script>
+  <script src="js/app.js?v=3190_b634"></script>
   <script src="js/enterprise-suite-v319.js?v=629.0"></script>
 
 

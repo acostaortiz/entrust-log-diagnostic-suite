@@ -1,14 +1,15 @@
 {
   "appName": "IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise",
   "version": "v3.19.0",
-  "build": 633,
+  "build": 634,
   "releaseChannel": "Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)",
   "gitCommit": "ENTERPRISE-GOVERNANCE-3190",
   "gitBranch": "main",
-  "buildDate": "2026-12-22 13:45",
+  "buildDate": "2026-12-22 14:35",
   "engineer": "Tomás Acosta",
   "organization": "IT Servicios de Venezuela, S.A.",
   "features": [
+    "Auto-Migración SQLite para Sesiones IDaaS Heredadas (SYSTEM_LOG/entry -> 51 duplicate_user + 9 entry_unprocessed + 2 password = 62/62 sin re-subir), Heatmap Sección 9 Completo (62/62 sin recorte a 50), Exclusión de Cuentas IDaaS de Alertas 5205003 Sin Prefijo, Tipografía Legible B735892 en Todas las Tablas, Rediseño Ejecutivo del Modal de Informe (#exec-report-modal con barra de acciones fija sin recorte superior) y Alto Contraste en Modo Claro para Telemetría Operativa",
     "Patrones Exactos de Migración Entrust IDaaS Cloud (duplicate_user, entry_unprocessed y add.error.password sin Fricción/Ráfaga de Bloqueo, eliminación definitiva de falso usuario 'entry' y SYSTEM_LOG en RAM/SQLite, tipografía legible para IDs B735892 vs 8735892, badges específicos en Sección 7 y pie de página Cloud v3.19.0)",
     "Trazabilidad Explícita de Logs Descargados desde Entrust IDaaS Cloud (Origen Cloud visible en Visión General, Ficha Técnica, Veredicto Ejecutivo, Sección 3/4/8 N/A Oracle-Tomcat, Roadmap 3 Fases, Recomendaciones Exactas de Migración duplicate_user / entry_unprocessed / add.error.password, One-Page PDF, Markdown y Copilot IA con enrutamiento automático a manuales IDaaS Cloud)",
     "Incorporación Oficial Entrust IDaaS Release 5.48 (Manual HTML Completo con Calendario Regional Dic-2026, Matriz de Impacto IE11/Edge Legacy/OIDC/ESG/Client Secret, Novedades FAPI 2.0/Biometría Facial/Passkey/Account Recovery/Soft Token Sync/Heartbeat, APIs REST & Webhooks y Listado Completo de Correcciones, Acceso Rápido en Base de Conocimiento, Reglas KB 5.48 y Reindexado Full-Text Copilot)",

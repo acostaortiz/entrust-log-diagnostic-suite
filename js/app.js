@@ -1712,11 +1712,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 633,
+    build: 634,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-22 13:45',
+    buildDate: '2026-12-22 14:35',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -3988,6 +3988,19 @@ document.addEventListener('DOMContentLoaded', () => {
           info: bInfo
         });
       });
+    } else if (isGlobal && Number(state.globalStreamMetrics?.totalLogs || 0) > (targetLogs?.length || 0)) {
+      const cmHeat = getConsolidatedMetrics();
+      const gTot = Number(cmHeat.totalLogs || state.globalStreamMetrics.totalLogs || 0);
+      const gErr = Number(cmHeat.totalErrors || state.globalStreamMetrics.totalErrors || 0);
+      const gWarn = Number(cmHeat.totalWarnings || state.globalStreamMetrics.totalWarnings || 0);
+      const gInfo = Math.max(0, gTot - gErr - gWarn);
+      hourBuckets.set('9999-99-99', {
+        key: isEn ? 'General Schedule / No Timestamp (Full SQLite Dataset)' : 'Horario General / Sin Marca de Tiempo (Dataset Completo SQLite)',
+        total: gTot,
+        critical: gErr,
+        warn: gWarn,
+        info: gInfo
+      });
     } else if (targetLogs && targetLogs.length > 0) {
       targetLogs.forEach(l => {
         const textToSearch = (l.timestamp || '') + ' ' + (l.raw || '');
@@ -4368,7 +4381,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const affectedUsersArr = Array.isArray(codeUsersEntry) ? codeUsersEntry : (codeUsersEntry.users || []);
       const affectedUsersTotalCount = Array.isArray(codeUsersEntry) ? codeUsersEntry.length : Math.max(affectedUsersArr.length, Number(codeUsersEntry.uniqueUsersCount || 0));
       const affectedUsersBadges = affectedUsersArr.length > 0
-        ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:3px; max-width:100%; margin:2px 0;">` + affectedUsersArr.slice(0, 8).map(u => `<span class="rpt-user-pill" style="display:inline-block; box-sizing:border-box; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; padding:2px 5px; border-radius:4px; font-family:monospace; font-size:9px; font-weight:700; line-height:1.35; max-width:100%; white-space:normal; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join('') + (affectedUsersTotalCount > 8 ? ` <span style="font-size:9px; color:#64748b; font-weight:bold; align-self:center;">+${(affectedUsersTotalCount - 8).toLocaleString()} más (${affectedUsersTotalCount.toLocaleString()} totales)</span>` : '') + `</div>`
+        ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:3px; max-width:100%; margin:2px 0;">` + affectedUsersArr.slice(0, 8).map(u => `<span class="rpt-user-pill" style="display:inline-block; box-sizing:border-box; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; padding:2px 5px; border-radius:4px; font-family:'Segoe UI', Consolas, Arial, sans-serif; letter-spacing:0.2px; font-size:9px; font-weight:700; line-height:1.35; max-width:100%; white-space:normal; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join('') + (affectedUsersTotalCount > 8 ? ` <span style="font-size:9px; color:#64748b; font-weight:bold; align-self:center;">+${(affectedUsersTotalCount - 8).toLocaleString()} más (${affectedUsersTotalCount.toLocaleString()} totales)</span>` : '') + `</div>`
         : `<span style="font-size:9px; color:#64748b; font-family:monospace;">[SYS] Evento de Sistema / Sin usuario nominal</span>`;
 
       const evidenceMetaHtml = `<div style="margin-top:4px; padding:4px 6px; background:#f1f5f9; border-left:2px solid #0284c7; border-radius:3px; font-family:monospace; font-size:9px; color:#334155;"><strong>Evidencia:</strong> ${escapeHtml(sampleFile || 'Log')} (Línea #${sampleLine || 1} • ${escapeHtml(sampleTime || '-')})<br><span style="color:#0f172a; overflow-wrap:anywhere; word-break:break-word;">${escapeHtml(maskPiiText(sampleRaw || '').slice(0, 140))}</span></div>`;
@@ -5216,7 +5229,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const affectedUsersArr = Array.isArray(codeUsersEntry520) ? codeUsersEntry520 : (codeUsersEntry520.users || []);
       const affectedUsersTotal520 = Array.isArray(codeUsersEntry520) ? codeUsersEntry520.length : Math.max(affectedUsersArr.length, Number(codeUsersEntry520.uniqueUsersCount || 0));
       const userPills = affectedUsersArr.length > 0
-        ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:3px; margin-top:4px;">` + affectedUsersArr.slice(0, 5).map(u => `<span class="rpt-user-pill" style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; overflow:visible; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:3px; font-family:monospace; font-size:9px; font-weight:700;">${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join('') + (affectedUsersTotal520 > 5 ? ` <span style="font-size:9px; color:#64748b; align-self:center;">+${(affectedUsersTotal520 - 5).toLocaleString()} (${affectedUsersTotal520.toLocaleString()} totales)</span>` : '') + `</div>`
+        ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:3px; margin-top:4px;">` + affectedUsersArr.slice(0, 5).map(u => `<span class="rpt-user-pill" style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; overflow:visible; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:3px; font-family:'Segoe UI', Consolas, Arial, sans-serif; letter-spacing:0.2px; font-size:9px; font-weight:700;">${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join('') + (affectedUsersTotal520 > 5 ? ` <span style="font-size:9px; color:#64748b; align-self:center;">+${(affectedUsersTotal520 - 5).toLocaleString()} (${affectedUsersTotal520.toLocaleString()} totales)</span>` : '') + `</div>`
         : '<span style="font-size:9px; color:#64748b; font-family:monospace;">Sin usuario nominal / Error de socket de motor</span>';
 
       rows520Html += `
@@ -5929,8 +5942,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const topIntegratorIps = Array.from(ipFailCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([ip]) => ip);
     const hasLockSequence = authCodes.includes('AUD6002') || authCodes.includes('AUD6001') || authCodes.includes('5203113');
-    const hasUnprefixedSignal = unpFailCnt > 0 || unpUsersCnt > 0 || notFoundCodes.includes('5205003');
-    if (has5203017 || unpFailCnt > 0 || (topIntegratorIps.length > 0 && (hasLockSequence || hasUnprefixedSignal))) {
+    const allowUnpRec = !isMigration || notFoundCodes.includes('5205003');
+    const hasUnprefixedSignal = allowUnpRec && (unpFailCnt > 0 || unpUsersCnt > 0 || notFoundCodes.includes('5205003'));
+    if (has5203017 || (allowUnpRec && unpFailCnt > 0) || (topIntegratorIps.length > 0 && (hasLockSequence || hasUnprefixedSignal))) {
       const ipsClauseEs = topIntegratorIps.length > 0 ? `desde las IPs integradoras <code>${topIntegratorIps.map(escapeHtml).join(', ')}</code>` : 'en los buses integradores de canales';
       const ipsClauseEn = topIntegratorIps.length > 0 ? `originating from integrator bus IPs <code>${topIntegratorIps.map(escapeHtml).join(', ')}</code>` : 'in channel middleware buses';
       const seqDetailEs = (has5203017 || hasLockSequence)
@@ -9328,6 +9342,10 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     const otherSysCount = Object.values(metrics.codeMapOther || {}).reduce((a, b) => a + b, 0) + tomcatCount;
     const card4Count = isCloud ? idaasCount : otherSysCount;
     const isIdaasMigration = isIdaasMigrationSample();
+    const topCodesCardTitle = document.getElementById('top-codes-card-title');
+    if (topCodesCardTitle) {
+      topCodesCardTitle.textContent = isCloud ? 'Top Códigos de Error [IDaaS Cloud] Detectados' : 'Top Códigos de Error [520xxx] Detectados';
+    }
     const healthPlatSub = document.getElementById('health-platform-sub');
     if (healthPlatSub) {
       healthPlatSub.textContent = isCloud
@@ -10132,7 +10150,9 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
           ${chIntegRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#0f766e; color:#fff;"><th style="padding:5px 7px; border:1px solid #0f766e; text-align:left;">Cuenta Integradora</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:left;">Canal / Segmento</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:right;">Transacciones</th><th style="padding:5px 7px; border:1px solid #0f766e; text-align:right;">Errores</th></tr></thead><tbody>${chIntegRows}</tbody></table>` : ''}
           ${chSegRows ? `<table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; margin-bottom:8px;"><thead><tr style="background:#334155; color:#fff;"><th style="padding:5px 7px; border:1px solid #334155; text-align:left;">Segmento</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Usuarios</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Eventos</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Éxito</th><th style="padding:5px 7px; border:1px solid #334155; text-align:right;">Errores</th></tr></thead><tbody>${chSegRows}</tbody></table>` : ''}
           <div style="background:${Number(unp.totalFailures || 0) > 0 ? '#fffbeb' : '#f0fdf4'}; border:1px solid ${Number(unp.totalFailures || 0) > 0 ? '#fcd34d' : '#86efac'}; border-radius:4px; padding:6px 10px; font-size:10px;">
-            <strong>Identificadores Sin Prefijo de Grupo (5205003/5205002/5205138):</strong> <strong>${Number(unp.uniqueUsers || 0).toLocaleString()}</strong> cuentas / <strong>${Number(unp.totalFailures || 0).toLocaleString()}</strong> fallos${unpSamples ? ` — Ejemplos: <code>${unpSamples}</code>` : ''}
+            ${(isActualCloudSample() && Number(unp.totalFailures || 0) === 0)
+              ? '<strong>Identificadores Sin Prefijo de Grupo (5205003/5205002/5205138):</strong> <strong>0</strong> cuentas / <strong>0</strong> fallos (N/A — Log de Migración IDaaS Cloud)'
+              : `<strong>Identificadores Sin Prefijo de Grupo (5205003/5205002/5205138):</strong> <strong>${Number(unp.uniqueUsers || 0).toLocaleString()}</strong> cuentas / <strong>${Number(unp.totalFailures || 0).toLocaleString()}</strong> fallos${unpSamples ? ` — Ejemplos: <code>${unpSamples}</code>` : ''}`}
           </div>
         </div>
 
@@ -10209,7 +10229,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       </div>`).join('') || '<div style="font-size:0.75rem; color:var(--text-dim);">Sin cuentas integradoras activas en la muestra.</div>';
 
     const segPills = (ch.segments || []).slice(0, 5).map(s => `
-      <button type="button" class="telemetry-channel-jump-btn" data-filter="all" data-channel="${escapeHtml(s.channelKey || 'all')}" style="cursor:pointer; font-size:0.72rem; font-weight:700; padding:4px 8px; border-radius:6px; border:1px solid rgba(20,184,166,0.35); background:rgba(20,184,166,0.12); color:#2dd4bf;">
+      <button type="button" class="telemetry-channel-jump-btn" data-filter="all" data-channel="${escapeHtml(s.channelKey || 'all')}" style="cursor:pointer; font-size:0.72rem; font-weight:700; padding:4px 9px; border-radius:6px; border:1px solid rgba(13,148,136,0.35); background:rgba(13,148,136,0.10); color:#0f766e;">
         ${escapeHtml(s.segment || s.channelName)}: ${Number(s.users || 0).toLocaleString()} u (${Number(s.errors || 0).toLocaleString()} err)
       </button>`).join('');
 
@@ -10230,13 +10250,13 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         <div class="card" style="${cardStyle}" id="telemetry-card-latency">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
             <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">⏱️ Latencia Transaccional Real (p95 / p99 &amp; SLA)</span>
-            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:rgba(56,189,248,0.15); color:#38bdf8; font-weight:700;">${Number(latSum.txCount || 0).toLocaleString()} txs</span>
+            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:rgba(2,132,199,0.12); color:#0369a1; font-weight:700;">${Number(latSum.txCount || 0).toLocaleString()} txs</span>
           </div>
           <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; text-align:center; font-family:monospace;">
-            <div style="background:rgba(15,23,42,0.45); border:1px solid var(--border); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:var(--text-dim);">AVG</div><div style="font-size:0.95rem; font-weight:800; color:var(--text-main);">${Number(latSum.avgMs || 0)} ms</div></div>
-            <div style="background:rgba(15,23,42,0.45); border:1px solid var(--border); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:var(--text-dim);">P50</div><div style="font-size:0.95rem; font-weight:800; color:#38bdf8;">${Number(latSum.p50Ms || 0)} ms</div></div>
-            <div style="background:rgba(15,23,42,0.45); border:1px solid rgba(56,189,248,0.35); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:#38bdf8;">P95</div><div style="font-size:0.95rem; font-weight:800; color:#38bdf8;">${Number(latSum.p95Ms || 0)} ms</div></div>
-            <div style="background:rgba(15,23,42,0.45); border:1px solid rgba(249,115,22,0.35); border-radius:6px; padding:6px;"><div style="font-size:0.65rem; color:#fb923c;">P99 / MAX</div><div style="font-size:0.85rem; font-weight:800; color:#fb923c;">${Number(latSum.p99Ms || 0)} / ${Number(latSum.maxMs || 0)}</div></div>
+            <div style="background:var(--bg-primary); border:1px solid var(--border-color); border-radius:6px; padding:7px 6px;"><div style="font-size:0.64rem; color:var(--text-muted); font-weight:700;">AVG</div><div style="font-size:0.95rem; font-weight:800; color:var(--text-main);">${Number(latSum.avgMs || 0)} ms</div></div>
+            <div style="background:var(--bg-primary); border:1px solid var(--border-color); border-radius:6px; padding:7px 6px;"><div style="font-size:0.64rem; color:var(--text-muted); font-weight:700;">P50</div><div style="font-size:0.95rem; font-weight:800; color:#0284c7;">${Number(latSum.p50Ms || 0)} ms</div></div>
+            <div style="background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.32); border-radius:6px; padding:7px 6px;"><div style="font-size:0.64rem; color:#0369a1; font-weight:700;">P95</div><div style="font-size:0.95rem; font-weight:800; color:#0369a1;">${Number(latSum.p95Ms || 0)} ms</div></div>
+            <div style="background:rgba(234,88,12,0.06); border:1px solid rgba(234,88,12,0.32); border-radius:6px; padding:7px 6px;"><div style="font-size:0.64rem; color:#c2410c; font-weight:700;">P99 / MAX</div><div style="font-size:0.85rem; font-weight:800; color:#c2410c;">${Number(latSum.p99Ms || 0)} / ${Number(latSum.maxMs || 0)}</div></div>
           </div>
           <div>${nodeLatencyRows}</div>
           ${poolPills ? `<div style="display:flex; flex-wrap:wrap; gap:4px;">${poolPills}</div>` : ''}
@@ -10245,20 +10265,20 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         <div class="card" style="${cardStyle}" id="telemetry-card-admin-ports">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
             <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">🔐 Trazabilidad Admin (8444) vs API Canales (8443)</span>
-            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:rgba(168,85,247,0.15); color:#c084fc; font-weight:700;">${Number(adm.totalAdminEvents || 0).toLocaleString()} eventos AUD</span>
+            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:rgba(126,34,206,0.12); color:#7e22ce; font-weight:700;">${Number(adm.totalAdminEvents || 0).toLocaleString()} eventos AUD</span>
           </div>
           <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; font-size:0.76rem;">
-            <div style="background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.3); border-radius:6px; padding:8px;">
-              <div style="color:#c084fc; font-weight:800;">CONSOLA_ADMIN (Puerto 8444)</div>
-              <div style="font-family:monospace; margin-top:3px;">Logins Humanos: <strong>${Number(adm.humanAdminLogins || 0).toLocaleString()}</strong> · Acciones: <strong>${Number(adm.consoleAdminActions || 0).toLocaleString()}</strong></div>
+            <div style="background:rgba(147,51,234,0.08); border:1px solid rgba(147,51,234,0.28); border-radius:6px; padding:8px;">
+              <div style="color:#7e22ce; font-weight:800;">CONSOLA_ADMIN (Puerto 8444)</div>
+              <div style="font-family:monospace; margin-top:3px; color:var(--text-main);">Logins Humanos: <strong>${Number(adm.humanAdminLogins || 0).toLocaleString()}</strong> · Acciones: <strong>${Number(adm.consoleAdminActions || 0).toLocaleString()}</strong></div>
             </div>
-            <div style="background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.3); border-radius:6px; padding:8px;">
-              <div style="color:#38bdf8; font-weight:800;">API_CANALES (Puerto 8443)</div>
-              <div style="font-family:monospace; margin-top:3px;">Pool API Logins: <strong>${Number(adm.automatedApiLogins || 0).toLocaleString()}</strong> · Acciones: <strong>${Number(adm.apiChannelActions || 0).toLocaleString()}</strong></div>
+            <div style="background:rgba(2,132,199,0.08); border:1px solid rgba(2,132,199,0.28); border-radius:6px; padding:8px;">
+              <div style="color:#0369a1; font-weight:800;">API_CANALES (Puerto 8443)</div>
+              <div style="font-family:monospace; margin-top:3px; color:var(--text-main);">Pool API Logins: <strong>${Number(adm.automatedApiLogins || 0).toLocaleString()}</strong> · Acciones: <strong>${Number(adm.apiChannelActions || 0).toLocaleString()}</strong></div>
             </div>
           </div>
           <div>
-            <div style="font-size:0.72rem; font-weight:700; color:var(--text-dim); margin-bottom:4px;">OPERADORES HUMANOS EN CONSOLA WEB (8444):</div>
+            <div style="font-size:0.72rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">OPERADORES HUMANOS EN CONSOLA WEB (8444):</div>
             ${humanActorsList}
           </div>
         </div>
@@ -10266,7 +10286,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         <div class="card" style="${cardStyle}" id="telemetry-card-channels">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
             <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">🌐 Dashboard por Canal Integrador &amp; Segmentos</span>
-            <button type="button" class="telemetry-channel-jump-btn" data-filter="no_prefix" data-channel="sin_prefijo" style="cursor:pointer; font-size:0.72rem; font-weight:700; padding:3px 8px; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.16); color:#fbbf24;">⚠️ ${Number(unp.uniqueUsers || 0).toLocaleString()} Sin Prefijo (${Number(unp.totalFailures || 0).toLocaleString()} fallos)</button>
+            <button type="button" class="telemetry-channel-jump-btn" data-filter="no_prefix" data-channel="sin_prefijo" style="cursor:pointer; font-size:0.72rem; font-weight:700; padding:3px 9px; border-radius:6px; border:1px solid rgba(217,119,6,0.38); background:rgba(245,158,11,0.12); color:#b45309;">⚠️ ${Number(unp.uniqueUsers || 0).toLocaleString()} Sin Prefijo (${Number(unp.totalFailures || 0).toLocaleString()} fallos)</button>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:6px;">${segPills}</div>
           <div>${integList}</div>
@@ -10275,17 +10295,17 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         <div class="card" style="${cardStyle}" id="telemetry-card-anomalies">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
             <span style="font-weight:800; font-size:0.9rem; color:var(--text-main);">🚨 Detector de Anomalías (Ráfagas 1h &amp; Picos IP 5m)</span>
-            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:${anomSum.highestSeverity === 'CRITICAL' ? 'rgba(239,68,68,0.2)' : 'rgba(16,185,129,0.15)'}; color:${anomSum.highestSeverity === 'CRITICAL' ? '#f87171' : '#34d399'}; font-weight:800;">${escapeHtml(anomSum.highestSeverity || 'NOMINAL')}</span>
+            <span style="font-family:monospace; font-size:0.72rem; padding:2px 8px; border-radius:10px; background:${anomSum.highestSeverity === 'CRITICAL' ? 'rgba(220,38,38,0.14)' : 'rgba(5,150,105,0.12)'}; color:${anomSum.highestSeverity === 'CRITICAL' ? '#dc2626' : '#059669'}; font-weight:800;">${escapeHtml(anomSum.highestSeverity || 'NOMINAL')}</span>
           </div>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; font-size:0.75rem; font-family:monospace; color:var(--text-dim);">
-            <span>Cuentas ráfaga: <strong style="color:#f87171;">${Number(anomSum.totalBurstUsers || 0)}</strong></span>
-            <span>Multi-IP: <strong style="color:#fbbf24;">${Number(anomSum.multiIpUsers || 0)}</strong></span>
-            <span>Picos IP (5m): <strong style="color:#fb923c;">${Number(anomSum.totalIpSpikes || 0)}</strong></span>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; font-size:0.75rem; font-family:monospace; color:var(--text-muted);">
+            <span>Cuentas ráfaga: <strong style="color:#dc2626;">${Number(anomSum.totalBurstUsers || 0)}</strong></span>
+            <span>Multi-IP: <strong style="color:#d97706;">${Number(anomSum.multiIpUsers || 0)}</strong></span>
+            <span>Picos IP (5m): <strong style="color:#ea580c;">${Number(anomSum.totalIpSpikes || 0)}</strong></span>
           </div>
           <div style="display:flex; flex-direction:column; gap:5px;">
             ${anomList}
             ${spikeList}
-            ${(!anomList && !spikeList) ? '<div style="font-size:0.76rem; color:#34d399;">✅ Sin ráfagas de fuerza bruta ni picos de rechazo anómalos detectados.</div>' : ''}
+            ${(!anomList && !spikeList) ? '<div style="font-size:0.76rem; color:#059669; font-weight:600;">✅ Sin ráfagas de fuerza bruta ni picos de rechazo anómalos detectados.</div>' : ''}
           </div>
         </div>
       </div>
