@@ -21,3 +21,6 @@ data/custom_pdf_codes.json
 data/auth_config.json
 data/security_audit.jsonl
 data/audit_snapshots.json
+data/bancomercantil_audit_10gb.json
+data/engineers.json
+js/bancomercantil_data.js

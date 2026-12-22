@@ -83,11 +83,7 @@ sync_portal() {
             # Limpiar residuos de tests en tenants_custom.json si itservicios quedó marcado is_deleted
             rm -f "$DIR_PORTAL/storage/app/private/tenants_custom.json" "$DIR_PORTAL/storage/app/tenants_custom.json" 2>/dev/null || true
             if [ -f "$DIR_PORTAL/.env" ] && ! grep -q "ENTRUST_ITSERVICIOS_DEV_SECRET" "$DIR_PORTAL/.env"; then
-                cat << 'EOF' >> "$DIR_PORTAL/.env"
-
-ENTRUST_ITSERVICIOS_QA_SECRET=OuDMHGkvBU4J29mQZpSeXyyIgMACNhb-rF1JjHMWVYA
-ENTRUST_ITSERVICIOS_DEV_SECRET=rW0p_o_8cpeIKdZ3MqO-P7v_cvX9ClHnfRICawPAoqY
-EOF
+                echo -e "${YELLOW}⚠️ Agrega ENTRUST_ITSERVICIOS_QA_SECRET y ENTRUST_ITSERVICIOS_DEV_SECRET manualmente en $DIR_PORTAL/.env${NC}"
             fi
             php artisan optimize:clear >/dev/null 2>&1 || true
             sudo chown -R www-data:www-data "$DIR_PORTAL" >/dev/null 2>&1 || true

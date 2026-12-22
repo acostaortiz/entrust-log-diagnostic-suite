@@ -4373,8 +4373,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return
 
             ext = os.path.splitext(filename)[1].lower()
-            if ext not in ('.pdf', '.html', '.htm', '.md', '.txt'):
-                self.send_json({'error': 'Formato no soportado. Permitidos: .pdf, .html, .htm, .md, .txt'}, status=400)
+            if ext not in ('.pdf', '.md', '.txt'):
+                self.send_json({'error': 'Formato no soportado por seguridad (XSS). Permitidos: .pdf, .md, .txt'}, status=400)
                 return
 
             safe_name = re.sub(r'[^a-zA-Z0-9._-]', '_', filename).lstrip('.')

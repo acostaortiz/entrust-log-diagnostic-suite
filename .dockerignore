@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+data/
+*.py
+*.sh
+*.db
+__pycache__/
+*.pyc
