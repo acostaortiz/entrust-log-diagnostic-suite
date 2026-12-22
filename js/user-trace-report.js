@@ -304,7 +304,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         'client', 'server', 'node', 'host', 'ip', 'port', 'url', 'uri', 'http', 'https',
         'api', 'soap', 'rest', 'xml', 'json', 'csv', 'data', 'value', 'values', 'key', 'keys',
         'code', 'codes', 'result', 'results', 'reason', 'details', 'detail', 'description',
-        'successfully', 'unsuccessfully', 'catalina', 'tomcat', 'jvm', 'servlet', 'valve'
+        'successfully', 'unsuccessfully', 'catalina', 'tomcat', 'jvm', 'servlet', 'valve',
+        'entry', 'entries', 'file', 'import', 'contains', 'processed', 'unprocessed', 'maps'
       ]);
       if (stopWords.has(low)) return false;
       if (/^[-.=/\\:;,]/.test(clean)) return false;
@@ -348,6 +349,15 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
       if (/(ora-|sql_exception|jdbccardrepository|transactionqueue|blobaccess)/i.test(codesLower)) {
         patternCategory = '🗄️ Fallo Inducido por Base de Datos (ORA / JDBC)';
         rootCause = 'Las solicitudes del usuario fueron abortadas por una excepción de persistencia o bloqueo en la base de datos (ej. ORA-01555 / SQLException), no por error humano de credenciales.';
+      } else if (codesLower.includes('bulkidentityguard.migration.duplicate_user')) {
+        patternCategory = '☁️ Migración IDaaS: Usuario Duplicado / Ya Migrado';
+        rootCause = 'El archivo de migración contiene un nombre de usuario que apunta a una cuenta ya migrada previamente en Entrust IDaaS desde otro registro IdentityGuard. Depurar y consolidar duplicados en el lote fuente antes de reintentar.';
+      } else if (codesLower.includes('bulkidentityguard.migration.entry_unprocessed')) {
+        patternCategory = '☁️ Migración IDaaS: Registro No Procesable';
+        rootCause = 'La entrada de usuario en el paquete de migración falló durante el parseo o la ingesta en Entrust IDaaS. Inspeccionar caracteres inválidos, campos obligatorios vacíos o formato mal formado en el lote fuente.';
+      } else if (codesLower.includes('bulkidentityguard.add.error.password')) {
+        patternCategory = '☁️ Migración IDaaS: Contraseña Preexistente (Omitida)';
+        rootCause = 'El usuario ya tiene una contraseña configurada en el tenant Entrust IDaaS destino, por lo que la migración omitió sobrescribirla. Confirmar si se conserva la contraseña actual o si requiere allowPasswordReset=true.';
       } else if (/(bulkidentityguard|migration|assignedgrid)/i.test(codesLower)) {
         patternCategory = '☁️ Colisión de Migración IDaaS (Grid / Password / QA)';
         rootCause = 'El usuario ya posee un autenticador activo (Grid Card, Password o Q&A) en el destino o la política del grupo restringe la sobreescritura durante la migración masiva.';
@@ -406,8 +416,10 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         const msg = log.raw || log.message || '';
 
         // Si el log contiene explícitamente "for user <cliente>", priorizar al cliente final sobre cuentas actoras (ej. bmapiuser8)
-        if (msg && (msg.includes('for user ') || msg.includes('for user\t') || msg.includes('User ') || msg.includes('user name'))) {
-          const explicitTarget = msg.match(/\b(?:user\s+name\s+or\s+alias|user\s+name)\s+(?:(?:=|:|\bis\b)\s*)?['"]?([A-Za-z0-9_\-\.\/@]+)['"]?/i) ||
+        if (msg && (msg.includes('maps to a user ') || msg.includes('user entry ') || msg.includes('for user ') || msg.includes('for user\t') || msg.includes('User ') || msg.includes('user name'))) {
+          const explicitTarget = msg.match(/\bmaps\s+to\s+a\s+user\s+['"]?([A-Za-z0-9_\-\.\/@]+)['"]?/i) ||
+                                 msg.match(/\buser\s+entry\s+['"]?([A-Za-z0-9_\-\.\/@]+)['"]?/i) ||
+                                 msg.match(/\b(?:user\s+name\s+or\s+alias|user\s+name)\s+(?:(?:=|:|\bis\b)\s*)?['"]?([A-Za-z0-9_\-\.\/@]+)['"]?/i) ||
                                  msg.match(/\bfor\s+user\s+['"]?([A-Za-z0-9_\-\.\/@]+)['"]?/i) ||
                                  msg.match(/\bUser\s+([A-Za-z0-9_\-\.\/@]+)\s+(?:currently\s+has|has\s+a\s+grid|already\s+has|created|failed|logged|assigned|updated|deleted|authenticated|locked|disabled|migrated)/i);
           if (explicitTarget && isValidCached(explicitTarget[1])) {
@@ -1756,6 +1768,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         topStackTraces: []
       };
 
+      const totalSampleLogs = ((typeof window.getConsolidatedMetricsGlobal === 'function' ? window.getConsolidatedMetricsGlobal().totalLogs : 0) || window.appState?.globalStreamMetrics?.totalLogs || logs.length);
+      const isMigPrimary = migErrs > 0 && migErrs >= err520;
       const postMortem = {
         startTime: logs[0]?.timestamp || 'N/A',
         endTime: logs[logs.length - 1]?.timestamp || 'N/A',
@@ -1764,8 +1778,10 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           ? 'SERVIDOR DE APLICACIONES TOMCAT / JVM (catalina.out)'
           : (totalDbInc > Math.max(migErrs, err520, audWarns) && totalDbInc > 0
             ? 'INFRAESTRUCTURA / BASE DE DATOS (Oracle / JDBC)'
-            : (migErrs > 0 && migErrs >= err520 ? 'COLISIÓN DE MIGRACIÓN / APROVISIONAMIENTO (IDaaS / BulkIG)' : 'AUTENTICACIÓN, RETOS Y SEGURIDAD ENTRUST IDENTITYGUARD ONPREMISE [AUD / 520xxx]')),
-        executiveVerdict: `Análisis pericial Entrust IdentityGuard OnPremise sobre ${((typeof window.getConsolidatedMetricsGlobal === 'function' ? window.getConsolidatedMetricsGlobal().totalLogs : 0) || window.appState?.globalStreamMetrics?.totalLogs || logs.length).toLocaleString()} registros y ${allUsers.length.toLocaleString()} usuarios nominales validados (0 usuarios ficticios). Alertas de Auditoría Críticas [AUD]: ${audCritErrs}. Errores 520xxx: ${err520}. Incidentes de Base de Datos: ${totalDbInc}. Incidentes Tomcat/JVM: ${Math.max(tcTotalErrs, tomcatJvmErrs)}.`,
+            : (isMigPrimary ? 'MIGRACIÓN / IMPORTACIÓN ENTRUST IDAAS CLOUD (BulkIG)' : 'AUTENTICACIÓN, RETOS Y SEGURIDAD ENTRUST IDENTITYGUARD ONPREMISE [AUD / 520xxx]')),
+        executiveVerdict: isMigPrimary
+          ? `Log descargado desde Entrust IDaaS Cloud sobre ${totalSampleLogs.toLocaleString()} registros y ${allUsers.length.toLocaleString()} usuarios nominales validados (0 usuarios ficticios). Incidencias de migración IDaaS: ${migErrs}. Oracle/Tomcat OnPremise: N/A (0 trazas locales).`
+          : `Análisis pericial Entrust IdentityGuard OnPremise sobre ${totalSampleLogs.toLocaleString()} registros y ${allUsers.length.toLocaleString()} usuarios nominales validados (0 usuarios ficticios). Alertas de Auditoría Críticas [AUD]: ${audCritErrs}. Errores 520xxx: ${err520}. Incidentes de Base de Datos: ${totalDbInc}. Incidentes Tomcat/JVM: ${Math.max(tcTotalErrs, tomcatJvmErrs)}.`,
         breakdown: {
           databaseIncidents: totalDbInc,
           tomcatJvmErrors: Math.max(tcTotalErrs, tomcatJvmErrs),

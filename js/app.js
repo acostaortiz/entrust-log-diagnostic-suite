@@ -1712,11 +1712,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 632,
+    build: 633,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-22 13:15',
+    buildDate: '2026-12-22 13:45',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -4538,17 +4538,31 @@ document.addEventListener('DOMContentLoaded', () => {
       : sortedForensicUsers.filter(u => u.hadHistoricalLock && !u.isLocked).length;
 
     let userCensusReportRowsHtml = '';
-    sortedForensicUsers.slice(0, 40).forEach((u, uIdx) => {
+    const maxDisplayCensus = sortedForensicUsers.length <= 100 ? sortedForensicUsers.length : 40;
+    sortedForensicUsers.slice(0, maxDisplayCensus).forEach((u, uIdx) => {
       const isAutoRecovered = /Auto-Recuperaci/i.test(u.patternCategory || '');
+      const uCodesKeys = Object.keys(u.codes || {}).join(' ').toLowerCase();
+      const isMigDup = uCodesKeys.includes('duplicate_user');
+      const isMigUnproc = uCodesKeys.includes('entry_unprocessed');
+      const isMigPwd = uCodesKeys.includes('add.error.password');
+      const isMigAny = uCodesKeys.includes('bulkidentityguard') || /migraci[oó]n idaas/i.test(u.patternCategory || '');
       const uStatusBadge = u.isLocked
         ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#ffe4e6; color:#e11d48; border:1px solid #fda4af; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[BLOQUEADO]</span>`
         : (u.hadHistoricalLock
           ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[RECUPERADO]<br><span style="font-size:8px; font-weight:700;">(Bloqueo Previo)</span></span>`
-          : (u.errors > 0 && isAutoRecovered
-            ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[ALERTA: ${u.errors} FALLAS]<br><span style="font-size:8px; font-weight:700;">(Recuperado)</span></span>`
-            : (u.errors > 0
-              ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[ALERTA: ${u.errors} FALLAS]</span>`
-              : `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[OK: 100% EXITOSO]</span>`)));
+          : (u.errors > 0 && isMigAny
+            ? (isMigDup
+              ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[DUPLICADO MIGRACIÓN]</span>`
+              : (isMigUnproc
+                ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[NO PROCESABLE]</span>`
+                : (isMigPwd
+                  ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#e0f2fe; color:#0369a1; border:1px solid #7dd3fc; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[PWD PREEXISTENTE]</span>`
+                  : `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[ERR MIGRACIÓN]</span>`)))
+            : (u.errors > 0 && isAutoRecovered
+              ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[ALERTA: ${u.errors} FALLAS]<br><span style="font-size:8px; font-weight:700;">(Recuperado)</span></span>`
+              : (u.errors > 0
+                ? `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[ALERTA: ${u.errors} FALLAS]</span>`
+                : `<span style="display:inline-block; line-height:1.35; max-width:100%; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:2px 6px; border-radius:4px; font-weight:800; font-size:9px;">[OK: 100% EXITOSO]</span>`))));
       const uCodesBadges = Object.entries(u.codes || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([c, n]) => `<code style="display:inline-block; margin:1px 2px 1px 0; line-height:1.3; background:#f1f5f9; border:1px solid #cbd5e1; padding:1px 4px; border-radius:3px; font-size:9px;">${escapeHtml(c)}(${n})</code>`).join(' ');
       const rawSeqStr = u.compressedPattern || (u.sequence || []).slice(0, 6).map(s => `Solicitud #${s.step}: [${s.code}] (${s.outcome})`).join(' -> ') || 'Operación Única';
       const uSeqStr = stripReportEmojis(maskPiiText(String(rawSeqStr).replace(/\s*➔\s*/g, ' -> ')));
@@ -4556,7 +4570,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const uDisplayUser = maskPiiUser(u.username);
       userCensusReportRowsHtml += `
         <tr style="background:${uIdx % 2 === 0 ? '#ffffff' : '#f8fafc'}; page-break-inside:avoid; break-inside:avoid;">
-          <td style="padding:7px 6px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:#0a3d6d; font-size:10px; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">
+          <td style="padding:7px 6px; border:1px solid #cbd5e1; font-family:'Segoe UI', Consolas, Arial, sans-serif; letter-spacing:0.2px; font-weight:700; color:#0a3d6d; font-size:10.5px; overflow-wrap:anywhere; word-break:break-word; overflow:visible;">
             ${escapeHtml(uDisplayUser)}<br>
             <span style="font-size:8.5px; color:#64748b;">IP: ${escapeHtml(Array.from(u.ips || []).join(', ') || 'local')}</span>
           </td>
@@ -4576,7 +4590,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </tr>`;
     });
 
-    const displayedCensusCount = Math.min(40, sortedForensicUsers.length);
+    const displayedCensusCount = Math.min(maxDisplayCensus, sortedForensicUsers.length);
     if (totalValidUsersCount > displayedCensusCount) {
       const extraUsers = totalValidUsersCount - displayedCensusCount;
       const extraUsrMsg = isEn
@@ -5510,7 +5524,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           <div style="text-align:right;">
             <div style="font-size:10.5px; color:#475569;">
-              <strong>${i18n.suiteLabel}</strong> — ${escapeHtml(activeClient.platform || 'Entrust IdentityGuard OnPremise')}<br>
+              <strong>${i18n.suiteLabel}</strong> — ${isCloud ? 'Entrust IDaaS Cloud (Log descargado desde Consola IDaaS)' : escapeHtml(activeClient.platform || 'Entrust IdentityGuard OnPremise')}<br>
               ${i18n.confidentialUse.replace('{client}', escapeHtml(activeClient.name))}
             </div>
           </div>
@@ -5519,7 +5533,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <!-- Sello SHA-256 de Autenticidad -->
         <div style="margin-top:16px; padding:10px 14px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; font-size:10px; color:#475569; font-family:monospace; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <span style="word-break:break-all;">${i18n.digitalSeal} ${buildForensicSealHex('FORENSIC-REPORT', { client: activeClient?.name || 'Entrust', version: activeClient?.version || '', dateStamp: new Date().toISOString().slice(0, 10), totalLogs: totalCount, totalErrors: criticalLogsCount, totalWarnings: warningLogsCount, fileCount: consolidated.fileCount || 1, activeLockedUsers: lockedUsersCount, topCodes: sortedIncidents.slice(0, 10).map(x => `${x.code}:${x.count}`) })}</span>
-          <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || 'v3.18.1'))}</span>
+          <span>${escapeHtml((isEn ? 'Validated by IT SERVICIOS Suite Enterprise ' : 'Validado por IT SERVICIOS Suite Enterprise ') + (state.appVersion?.version || systemVersionData.version || 'v3.19.0'))}</span>
         </div>
       </div>
     `;

@@ -6642,6 +6642,15 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 if any(k in codes_keys_lower for k in ('ora-', 'sql_exception', 'jdbccardrepository', 'transactionqueue', 'blobaccess')):
                     pattern_category = '🗄️ Fallo Inducido por Base de Datos (ORA / JDBC)'
                     pattern_root_cause = 'Las solicitudes del usuario fueron abortadas por una excepción de persistencia o bloqueo en la base de datos (ej. ORA-01555 / SQLException), no por error humano de credenciales.'
+                elif 'bulkidentityguard.migration.duplicate_user' in codes_keys_lower:
+                    pattern_category = '☁️ Migración IDaaS: Usuario Duplicado / Ya Migrado'
+                    pattern_root_cause = 'El archivo de migración contiene un nombre de usuario que apunta a una cuenta ya migrada previamente en Entrust IDaaS desde otro registro IdentityGuard. Depurar y consolidar duplicados en el lote fuente antes de reintentar.'
+                elif 'bulkidentityguard.migration.entry_unprocessed' in codes_keys_lower:
+                    pattern_category = '☁️ Migración IDaaS: Registro No Procesable'
+                    pattern_root_cause = 'La entrada de usuario en el paquete de migración falló durante el parseo o la ingesta en Entrust IDaaS. Inspeccionar caracteres inválidos, campos obligatorios vacíos o formato mal formado en el lote fuente.'
+                elif 'bulkidentityguard.add.error.password' in codes_keys_lower:
+                    pattern_category = '☁️ Migración IDaaS: Contraseña Preexistente (Omitida)'
+                    pattern_root_cause = 'El usuario ya tiene una contraseña configurada en el tenant Entrust IDaaS destino, por lo que la migración omitió sobrescribirla. Confirmar si se conserva la contraseña actual o si requiere allowPasswordReset=true.'
                 elif 'bulkidentityguard' in codes_keys_lower or 'migration' in codes_keys_lower:
                     pattern_category = '☁️ Colisión de Migración IDaaS (Grid / Password / QA)'
                     pattern_root_cause = 'El usuario ya posee un autenticador activo (Grid Card, Password o Q&A) en el destino o la política del grupo restringe la sobreescritura durante la migración masiva.'
@@ -7075,8 +7084,24 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 primary_vector = 'INFRAESTRUCTURA / BASE DE DATOS (Oracle / JDBC)'
                 executive_verdict = f'Se confirmó que la causa primaria de degradación proviene de la capa de Base de Datos ({total_db_incidents:,} incidentes de persistencia/ORA detectados). Los fallos de usuarios asociados son síntoma secundario de interrupción de lectura/escritura en BD.'
             elif migration_errors > 0 and migration_errors >= auth_520_errors:
-                primary_vector = 'COLISIÓN DE MIGRACIÓN / APROVISIONAMIENTO (IDaaS / BulkIG)'
-                executive_verdict = f'No se detecta corrupción en la base de datos local ({total_db_incidents:,} errores ORA críticos). El {round((migration_errors / max(1, total_errors)) * 100, 1)}% de los errores ({migration_errors:,} eventos) responde a colisiones de objetos preexistentes durante la migración (Grid Cards asignadas, Passwords o Q&A).'
+                mig_counts = {}
+                for c in code_matrix:
+                    if c.get('kind') == 'IDAAS_MIGRATION':
+                        ck_low = str(c.get('code') or '').lower()
+                        mig_counts[ck_low] = mig_counts.get(ck_low, 0) + int(c.get('failCount', 0) or 0)
+                mig_parts = []
+                if mig_counts.get('bulkidentityguard.migration.duplicate_user', 0) > 0:
+                    mig_parts.append(f"{mig_counts['bulkidentityguard.migration.duplicate_user']:,} usuarios ya migrados/duplicados")
+                if mig_counts.get('bulkidentityguard.migration.entry_unprocessed', 0) > 0:
+                    mig_parts.append(f"{mig_counts['bulkidentityguard.migration.entry_unprocessed']:,} entradas no procesables")
+                if mig_counts.get('bulkidentityguard.add.error.password', 0) > 0:
+                    mig_parts.append(f"{mig_counts['bulkidentityguard.add.error.password']:,} contraseñas preexistentes omitidas")
+                if mig_counts.get('bulkidentityguard.add.error.assignedgrid', 0) > 0:
+                    mig_parts.append(f"{mig_counts['bulkidentityguard.add.error.assignedgrid']:,} tarjetas Grid preexistentes")
+                if mig_counts.get('bulkidentityguard.add.error.qa', 0) > 0:
+                    mig_parts.append(f"{mig_counts['bulkidentityguard.add.error.qa']:,} preguntas/respuestas preexistentes")
+                primary_vector = 'MIGRACIÓN / IMPORTACIÓN ENTRUST IDAAS CLOUD (BulkIG)'
+                executive_verdict = f'Log descargado directamente desde Entrust IDaaS Cloud (sin trazas locales de Oracle DB ni Tomcat OnPremise). El {round((migration_errors / max(1, total_errors)) * 100, 1)}% de los errores ({migration_errors:,} eventos) corresponde a incidencias de migración IdentityGuard -> IDaaS ({", ".join(mig_parts) if mig_parts else "colisiones de importación masiva"}).'
             elif auth_520_errors > 0:
                 primary_vector = 'FRICCIÓN DE AUTENTICACIÓN Y BLOQUEO DE CUENTAS (Códigos 520xxx)'
                 executive_verdict = f'La base de datos opera estable ({total_db_incidents:,} errores de BD). Los rechazos se concentran en validaciones de credenciales y bloqueos preventivos de seguridad ({auth_520_errors:,} eventos 520xxx sobre {len(users_map):,} usuarios únicos).'
