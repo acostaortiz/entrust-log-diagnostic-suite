@@ -311,6 +311,8 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
       if (/^[-.=/\\:;,]/.test(clean)) return false;
       if (/^(com\.|org\.|java\.|javax\.|net\.|sun\.|entrust\.|ora-|aud\d|bulkidentityguard|http)/i.test(low)) return false;
       if (/^520\d{4}$/.test(clean) || /^\d{4}-\d{2}-\d{2}/.test(clean) || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(clean)) return false;
+      if (!clean.includes('@') && !clean.includes('/') && /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$/.test(clean)) return false;
+      if (!clean.includes('@') && (/^bmentrust_/i.test(low) || /\.(?:user_id|userid|alias|aliases|tokens|cards|users|groups|grids|passwords|sessions|audit|pk|fk)$/i.test(low))) return false;
       if (/(exception|repository|transactionqueue|blobaccess|authenticator|manager|handler|controller|factory|provider)/i.test(low)) return false;
       return /[A-Za-z0-9]/.test(clean);
     },

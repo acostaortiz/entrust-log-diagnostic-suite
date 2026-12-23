@@ -1,14 +1,15 @@
 {
   "appName": "IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise",
   "version": "v3.19.0",
-  "build": 636,
+  "build": 637,
   "releaseChannel": "Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)",
   "gitCommit": "ENTERPRISE-GOVERNANCE-3190",
   "gitBranch": "main",
-  "buildDate": "2026-12-22 16:00",
+  "buildDate": "2026-12-23 11:00",
   "engineer": "Tomás Acosta",
   "organization": "IT Servicios de Venezuela, S.A.",
   "features": [
+    "Arquitectura C-Level 4 Frentes (Build 637): Aislamiento SQLite por Corrida (_run_YYYYMMDD_HHMMSS) + Slug Cloud/OnPrem Separado, Clasificador Estricto 3 Modos (SOLO_CLOUD / SOLO_ONPREM / HIBRIDO con Veredicto y Matriz 4A/4B divididos), Telemetría de Latencia Conectada al Veredicto/Roadmap (p95>1000ms o Max>5000ms), Filtro Anti-Falsos Usuarios schema.tabla.columna (bmentrust_prd.*), Corrección 5203020 OTP Expirada + Enlaces de Doc por Familia, Tope Top 25 en PDF + 06_Censo_Completo_100pct.csv en Paquete .ZIP, Numeración Continua Sin Saltos, Singular/Plural, Sin Doble Corchete en Ráfaga y Omisión de Heatmap Sin Timestamps",
     "Informe Ejecutivo IDaaS Cloud C-Level Compacto (5-6 páginas): Recalibración Tasa de Éxito en Muestra Prefiltrada y Riesgo Bajo/Medio (Calidad de Datos), Omisión Total de Tablas On-Premise (Oracle/Tomcat/8444-8443) en Logs Cloud, Consolidación de Secciones 4/5/6 en Matriz Maestra Única con Evidencia por Línea Real (#1/#45/#47), Anexo Compacto de Usuarios Agrupado por Código (62/62 sin repetición), Portada/Versión sin Duplicaciones, Tenant / Host en vez de IP para FQDN, allowPasswordReset=true sin quiebre y Badges sin recorte",
     "Limpieza y Deduplicación de Nodos Placeholder Cloud (IDaaS Cloud (Pipeline) e IdentityGuard OnPremise (Sync)) en Selectores y Reasignación de Archivos + Preservación Exacta de URL/Nombre Real al Reasignar Servidores (evitando slugs srv_https_...)",
     "Auto-Migración SQLite para Sesiones IDaaS Heredadas (SYSTEM_LOG/entry -> 51 duplicate_user + 9 entry_unprocessed + 2 password = 62/62 sin re-subir), Heatmap Sección 9 Completo (62/62 sin recorte a 50), Exclusión de Cuentas IDaaS de Alertas 5205003 Sin Prefijo, Tipografía Legible B735892 en Todas las Tablas, Rediseño Ejecutivo del Modal de Informe (#exec-report-modal con barra de acciones fija sin recorte superior) y Alto Contraste en Modo Claro para Telemetría Operativa",

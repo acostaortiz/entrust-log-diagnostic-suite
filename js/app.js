@@ -263,38 +263,71 @@ document.addEventListener('DOMContentLoaded', () => {
     try { initCertAuditorModule(); } catch (e) { console.error('Error al inicializar Certificados:', e); }
     try { initSyslogCollectorModule(); } catch (e) { console.error('Error al inicializar Syslog:', e); }
   }, 60);
-  // Helper para determinar si la muestra cargada pertenece realmente a IDaaS Cloud (.csv / AuditEvents / Migration)
-  function isActualCloudSample() {
+  function fmtCount(n, singular, plural) {
+    const num = Number(n || 0);
+    return `${num.toLocaleString()} ${num === 1 ? singular : plural}`;
+  }
+
+  // Clasificador estricto de 3 modos: SOLO_CLOUD | SOLO_ONPREM | HIBRIDO
+  function classifyAuditEnvironmentMode() {
     const files = state.loadedFiles || [];
-    if (files.some(f => /auditevents|import_identityguard|idaas|migration|\.csv/i.test(f.name || ''))) {
-      return true;
-    }
-    const plat = String(state.globalStreamMetrics?.detectedPlatform || '');
-    if (/idaas/i.test(plat)) return true;
-    const tcList = (state.globalStreamMetrics?.topCodes || state.globalStreamMetrics?.eventTypes || []);
-    if (tcList.some(item => /bulkidentityguard|idg_migration|idaas/i.test(String(item?.code || '')))) {
-      return true;
-    }
+    const gsm = state.globalStreamMetrics || null;
+    const fm = window.UserTraceReport?.forensicMatrixData || null;
+    const tcList = [
+      ...(Array.isArray(gsm?.topCodes) ? gsm.topCodes : []),
+      ...(Array.isArray(gsm?.eventTypes) ? gsm.eventTypes : []),
+      ...(Array.isArray(fm?.codeMatrix) ? fm.codeMatrix : [])
+    ];
     const logs = state.logs || [];
-    if (logs.some(l => /identityguard migration|bulkidentityguard\./i.test(String(l?.raw || l?.message || l?.entrustCode || '')))) {
-      return true;
-    }
-    return false;
+
+    const cloudCodeRe = /bulkidentityguard|idg_migration|\.assignedgrid|^idaas/i;
+    const onPremCodeRe = /^(?:5(?:2\d{4,5}|[013-9]\d{5})|AUD\d{2,5}|ORA-\d+|JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_|JVM_|RBAuthentication|AuthenticationManagement|UserCardRepository|HAConnectionFactory|AdminContext|SSH-)/i;
+    const cloudFileRe = /auditevents|import_identityguard|idaas|migration|\.csv/i;
+    const onPremFileRe = /identityguard_system|identityguard_audit|ig_system|ig_audit|catalina|tomcat|sam_system|sam_audit/i;
+
+    let cloudCount = 0;
+    let onPremCount = 0;
+    let isIdaasMigration = false;
+    tcList.forEach(item => {
+      const c = String(item?.code || '').trim();
+      const cnt = Number(item?.count || item?.totalInteractions || 1);
+      if (!c) return;
+      if (cloudCodeRe.test(c)) {
+        cloudCount += cnt;
+        if (/bulkidentityguard|idg_migration|\.assignedgrid/i.test(c)) isIdaasMigration = true;
+      } else if (onPremCodeRe.test(c)) {
+        onPremCount += cnt;
+      }
+    });
+
+    const cloudFilesCount = files.filter(f => cloudFileRe.test(f.name || '')).length;
+    const onPremFilesCount = files.filter(f => onPremFileRe.test(f.name || '')).length;
+    if (files.some(f => /import_identityguard|migration/i.test(f.name || ''))) isIdaasMigration = true;
+
+    const hasCloudLogLine = logs.some(l => /identityguard migration|bulkidentityguard\./i.test(String(l?.raw || l?.message || l?.entrustCode || '')));
+    if (hasCloudLogLine) isIdaasMigration = true;
+    const hasOnPremLogLine = logs.some(l => onPremCodeRe.test(String(l?.entrustCode || '').trim()));
+
+    const hasOnPremTelemetry = Number(fm?.latencyTelemetry?.summary?.txCount || 0) > 0
+      || Number(fm?.adminAudit?.humanAdminLogins || 0) > 0
+      || Number(fm?.adminAudit?.automatedApiLogins || 0) > 0;
+
+    const hasCloud = cloudCount > 0 || cloudFilesCount > 0 || hasCloudLogLine
+      || (onPremCount === 0 && onPremFilesCount === 0 && !hasOnPremTelemetry && /idaas/i.test(String(gsm?.detectedPlatform || '')));
+    const hasOnPrem = onPremCount > 0 || onPremFilesCount > 0 || hasOnPremLogLine || hasOnPremTelemetry;
+
+    const mode = (hasCloud && hasOnPrem) ? 'HIBRIDO' : (hasCloud ? 'SOLO_CLOUD' : 'SOLO_ONPREM');
+    return { mode, hasCloud, hasOnPrem, isIdaasMigration, cloudCount, onPremCount, cloudFilesCount, onPremFilesCount };
+  }
+  window.classifyAuditEnvironmentModeGlobal = classifyAuditEnvironmentMode;
+
+  function isActualCloudSample() {
+    return classifyAuditEnvironmentMode().mode === 'SOLO_CLOUD';
   }
   window.isActualCloudSampleGlobal = isActualCloudSample;
 
   function isIdaasMigrationSample() {
-    if (!isActualCloudSample()) return false;
-    const tcList = (state.globalStreamMetrics?.topCodes || state.globalStreamMetrics?.eventTypes || []);
-    if (tcList.some(item => /bulkidentityguard|idg_migration|\.assignedgrid/i.test(String(item?.code || '')))) {
-      return true;
-    }
-    const logs = state.logs || [];
-    if (logs.some(l => /identityguard migration|bulkidentityguard\.|import identityguard migration/i.test(String(l?.raw || l?.message || l?.entrustCode || '')))) {
-      return true;
-    }
-    const files = state.loadedFiles || [];
-    return files.some(f => /import_identityguard|migration/i.test(f.name || ''));
+    return classifyAuditEnvironmentMode().isIdaasMigration;
   }
   window.isIdaasMigrationSampleGlobal = isIdaasMigrationSample;
 
@@ -1781,11 +1814,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 636,
+    build: 637,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-22 16:00',
+    buildDate: '2026-12-23 11:00',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -2705,7 +2738,7 @@ document.addEventListener('DOMContentLoaded', () => {
       thCriticalErrors: 'Errores Críticos',
       thWarnAlerts: 'Alertas (Warn)',
       thInfoOps: 'Operación Info',
-      burstBadge: '[RÁFAGA {pct}% fallos]',
+      burstBadge: 'RÁFAGA: {pct}% fallos',
       sec3Title: 'Plan Estratégico de Remediación Técnica en 3 Fases (Roadmap)',
       phase1Title: 'FASE I: INMEDIATA (0 - 24H)',
       phase1Body: '• Desbloqueo controlado y auditoría de cuentas con fallos reiterados (<code>AUD6001</code> / <code>AUD6002</code> / <code>520xxxx</code>).<br>• Saneamiento de sesiones e hilos en el motor Tomcat de Entrust IdentityGuard.<br>• Verificación de conectividad con keystores y certificados SSL/TLS.',
@@ -2800,7 +2833,7 @@ document.addEventListener('DOMContentLoaded', () => {
       thCriticalErrors: 'Critical Errors',
       thWarnAlerts: 'Alerts (Warn)',
       thInfoOps: 'Informational Ops',
-      burstBadge: '[BURST {pct}% failures]',
+      burstBadge: 'BURST: {pct}% failures',
       sec3Title: 'Strategic 3-Phase Technical Remediation Plan (Roadmap)',
       phase1Title: 'PHASE I: IMMEDIATE (0 - 24H)',
       phase1Body: '• Controlled unlock and audit of accounts with repeated authentication failures (<code>AUD6001</code> / <code>AUD6002</code> / <code>520xxxx</code>).<br>• Perform orderly service checks and sanitize Tomcat thread pools.<br>• Verify end-to-end connectivity with keystores and SSL certificates.',
@@ -2959,11 +2992,11 @@ document.addEventListener('DOMContentLoaded', () => {
       remediation: 'Prompt user to renew password via self-service portal.'
     },
     '5203020': {
-      title: 'Password Must Be Changed on First Login',
-      category: 'Security Policies',
-      meaning: 'User must change temporary password to a permanent one.',
-      rootCause: 'New account or password reset by administrator.',
-      remediation: 'Guide user through initial password change workflow.'
+      title: 'One-Time Password (OTP) Expired',
+      category: 'OTP Authentication / Security Policies',
+      meaning: 'The presented one-time password (OTP) exceeded its maximum validity period (The one-time password has expired).',
+      rootCause: 'User delay submitting the OTP (SMS/email/token), TTL configured too short in OTP policy, or clock drift (NTP).',
+      remediation: '1. Prompt the user to generate a new OTP and submit it within the validity window.\n2. Verify NTP clock sync across IdentityGuard nodes and review OTP TTL settings in Admin Console.'
     },
 
     // 5205xxx: Credential Validation & Lockouts
@@ -3898,6 +3931,20 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.innerHTML = origHtml;
       }
     }
+    // Front 4: Si el censo supera 60 cuentas, descargar CSV adjunto automáticamente para el equipo técnico
+    try {
+      const fmExp = window.UserTraceReport?.forensicMatrixData;
+      const totUsersExp = Number(fmExp?.uniqueValidUsers || Object.keys(window.UserTraceReport?.cachedStats || {}).length || 0);
+      if (state.isServerApi && totUsersExp > 60 && activeClient) {
+        const csvUrl = `/api/users-export?client=${encodeURIComponent(activeClient.name || '')}${isPiiMaskEnabled() ? '&maskPii=1' : ''}`;
+        const aCsv = document.createElement('a');
+        aCsv.href = csvUrl;
+        aCsv.download = `Censo_Completo_100pct_${clientSanitized}_${dateStamp}.csv`;
+        document.body.appendChild(aCsv);
+        aCsv.click();
+        aCsv.remove();
+      }
+    } catch (_) {}
   }
 
   function downloadExecutiveReportHtml() {
@@ -4076,18 +4123,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       });
     } else if (isGlobal && Number(state.globalStreamMetrics?.totalLogs || 0) > (targetLogs?.length || 0)) {
-      const cmHeat = getConsolidatedMetrics();
-      const gTot = Number(cmHeat.totalLogs || state.globalStreamMetrics.totalLogs || 0);
-      const gErr = Number(cmHeat.totalErrors || state.globalStreamMetrics.totalErrors || 0);
-      const gWarn = Number(cmHeat.totalWarnings || state.globalStreamMetrics.totalWarnings || 0);
-      const gInfo = Math.max(0, gTot - gErr - gWarn);
-      hourBuckets.set('9999-99-99', {
-        key: isEn ? 'General Schedule / No Timestamp (Full SQLite Dataset)' : 'Horario General / Sin Marca de Tiempo (Dataset Completo SQLite)',
-        total: gTot,
-        critical: gErr,
-        warn: gWarn,
-        info: gInfo
-      });
+      // Front 4: No generar fila ficticia 'Sin Marca de Tiempo' cuando el archivo carece de timestamps reales
+      return '';
     } else if (targetLogs && targetLogs.length > 0) {
       targetLogs.forEach(l => {
         const textToSearch = (l.timestamp || '') + ' ' + (l.raw || '');
@@ -4120,6 +4157,9 @@ document.addEventListener('DOMContentLoaded', () => {
           bucketKey = datePart ? `${datePart} — ${timeRangeStr}` : timeRangeStr;
         }
 
+        if (sortKey === '9999-99-99' || (!datePart && !timeMatch)) {
+          return;
+        }
         if (!hourBuckets.has(sortKey)) {
           hourBuckets.set(sortKey, { key: bucketKey, total: 0, critical: 0, warn: 0, info: 0 });
         }
@@ -4190,7 +4230,7 @@ document.addEventListener('DOMContentLoaded', () => {
       rowsHtml += `
         <tr style="background:${isBurst ? '#fee2e2' : '#ffffff'}; border-bottom:1px solid #cbd5e1;">
           <td style="padding:6px 8px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; text-align:left;">
-            ${escapeHtml(data.key)} ${isBurst ? `<span style="background:#dc2626; color:#fff; padding:2px 6px; border-radius:3px; font-size:10px; margin-left:6px; font-weight:bold;">${i18n.burstBadge.replace('{pct}', errPct)}</span>` : ''}
+            ${escapeHtml(data.key)} ${isBurst ? `<span style="display:inline-block; white-space:nowrap; background:#dc2626; color:#fff; padding:2px 7px; border-radius:3px; font-size:10px; margin-left:6px; font-weight:bold;">${i18n.burstBadge.replace('{pct}', errPct)}</span>` : ''}
           </td>
           <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center; font-weight:bold;">${data.total.toLocaleString()}</td>
           <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center; color:#dc2626; font-weight:bold;">${data.critical.toLocaleString()}</td>
@@ -4266,17 +4306,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const consolidated = getConsolidatedMetrics();
     const corr = correlateMultiFileEvents();
 
+    const envInfo = classifyAuditEnvironmentMode();
+    const envMode = envInfo.mode; // 'SOLO_CLOUD' | 'SOLO_ONPREM' | 'HIBRIDO'
     const isGlobal = !!state.globalStreamMetrics || consolidated.fileCount > 0;
-    const isCloud = isActualCloudSample();
-    const isIdaasMigration = isIdaasMigrationSample();
+    const isCloud = envMode === 'SOLO_CLOUD';
+    const isHybrid = envMode === 'HIBRIDO';
+    const isIdaasMigration = envInfo.isIdaasMigration;
     const isCompactCloudMigration = isCloud && isIdaasMigration && !onlyCatalogErrors;
 
-    const platformLabel = isCloud ? 'Entrust IDaaS Cloud' : `IdentityGuard OnPremise (${activeClient?.version || 'OnPremise'})`;
+    const platformLabel = isCloud
+      ? 'Entrust IDaaS Cloud'
+      : (isHybrid
+        ? `Híbrido: IdentityGuard OnPremise (${activeClient?.version || 'OnPremise'}) + Entrust IDaaS Cloud`
+        : `IdentityGuard OnPremise (${activeClient?.version || 'OnPremise'})`);
     const platformDisplay = isCloud
       ? (isIdaasMigration
           ? 'Entrust IDaaS Cloud — Log de Migración / Importación (Descargado desde Consola IDaaS)'
           : 'Entrust IDaaS Cloud (Log descargado desde Consola IDaaS)')
-      : `${escapeHtml(activeClient?.platform || 'Entrust IdentityGuard OnPremise')}`;
+      : (isHybrid
+          ? `${escapeHtml(activeClient?.platform || 'Entrust IdentityGuard OnPremise')} + Entrust IDaaS Cloud (Migración)`
+          : `${escapeHtml(activeClient?.platform || 'Entrust IdentityGuard OnPremise')}`);
 
     const totalCount = consolidated.totalLogs;
     const criticalLogsCount = consolidated.totalErrors;
@@ -4309,10 +4358,16 @@ document.addEventListener('DOMContentLoaded', () => {
       : (isIdaasMigration
           ? 'DICTAMEN PERICIAL FORENSE Y AUDITORÍA<br><span style="color:#0369a1;">ENTRUST IDAAS CLOUD — MIGRACIÓN E IMPORTACIÓN</span>'
           : 'DICTAMEN PERICIAL FORENSE Y AUDITORÍA<br><span style="color:#0369a1;">ENTRUST IDAAS CLOUD</span>');
-    const reportTitleText = onlyCatalogErrors ? i18n.titleCatalog : (isCloud ? cloudReportTitle : i18n.titleDefault);
+    const hybridReportTitle = isEn
+      ? 'FORENSIC AUDIT OPINION &amp; DIAGNOSTIC REPORT<br><span style="color:#0369a1;">HYBRID MODE — ON-PREMISE OPERATION &amp; ENTRUST IDAAS CLOUD MIGRATION</span>'
+      : 'DICTAMEN PERICIAL FORENSE Y AUDITORÍA<br><span style="color:#0369a1;">MODO HÍBRIDO — OPERACIÓN ON-PREMISE &amp; MIGRACIÓN ENTRUST IDAAS CLOUD</span>';
+    const reportTitleText = onlyCatalogErrors ? i18n.titleCatalog : (isCloud ? cloudReportTitle : (isHybrid ? hybridReportTitle : i18n.titleDefault));
+    const reportFileCount = consolidated.fileCount || 1;
+    const fileWordEs = reportFileCount === 1 ? 'archivo' : 'archivos';
+    const fileWordEn = reportFileCount === 1 ? 'file' : 'files';
     const reportScopeText = onlyCatalogErrors
-      ? i18n.scopeCatalog.replace('{count}', totalCount.toLocaleString()).replace('{files}', consolidated.fileCount || 1)
-      : i18n.scopeConsolidated.replace('{count}', totalCount.toLocaleString()).replace('{files}', consolidated.fileCount || 1);
+      ? i18n.scopeCatalog.replace('{count}', totalCount.toLocaleString()).replace('{files} archivos', `${reportFileCount} ${fileWordEs}`).replace('{files} files', `${reportFileCount} ${fileWordEn}`).replace('{files}', reportFileCount)
+      : i18n.scopeConsolidated.replace('{count}', totalCount.toLocaleString()).replace('{files} archivos', `${reportFileCount} ${fileWordEs}`).replace('{files} files', `${reportFileCount} ${fileWordEn}`).replace('{files}', reportFileCount);
 
     let incidentsHtml = '';
     let topCodesHtml = '';
@@ -4356,7 +4411,7 @@ document.addEventListener('DOMContentLoaded', () => {
       fmData.codeMatrix.forEach(cm => {
         if (!cm || !cm.code) return;
         const cStr = String(cm.code);
-        if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(cStr)) return;
+        if (!isCloud && !isHybrid && /bulkidentityguard|\.assignedgrid|idaas/i.test(cStr)) return;
         const failCnt = Number(cm.failCount || 0);
         const totCnt = Number(cm.totalInteractions || 0);
         const diagCtx = failCnt > 0 ? `${cStr} ERROR (${failCnt} fail)` : `${cStr} (0 fallos) INFO`;
@@ -4388,7 +4443,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.globalStreamMetrics.topCodes.forEach(item => {
         if (!item || !item.code) return;
         const cStr = String(item.code);
-        if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(cStr)) return;
+        if (!isCloud && !isHybrid && /bulkidentityguard|\.assignedgrid|idaas/i.test(cStr)) return;
         if (!allUniqueCodesMap.has(cStr)) {
           const diag = window.knowledgeBaseEngine.diagnoseLog(cStr, cStr);
           const isCrit = cStr.includes('error') || numericEntrustRe.test(cStr) || /^(?:ORA-|JDBC_SQL_EXCEPTION|SQL_EXCEPTION)/i.test(cStr) || strictCriticalTomcatRe.test(cStr) || critAudCodeRe.test(cStr) || /^SSH-FAIL$/i.test(cStr);
@@ -4413,7 +4468,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const rawText = (log.message || '') + ' ' + (log.raw || '');
       let code = log.entrustCode || window.knowledgeBaseEngine.extractErrorCodeFromText(rawText);
       if (!code) return;
-      if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(code)) {
+      if (!isCloud && !isHybrid && /bulkidentityguard|\.assignedgrid|idaas/i.test(code)) {
         code = 'SSH-AUTH';
       }
 
@@ -4488,8 +4543,8 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (/^(?:TOMCAT_|JVM_)/i.test(code)) { familyBadge = '[TOMCAT/JVM]'; familyColor = '#ea580c'; }
       else if (/AWS-S3|S3-404/i.test(code)) { familyBadge = '[AWS S3 CLOUD]'; familyColor = '#e11d48'; }
       else if (numericEntrustRe.test(code)) { familyBadge = i18n.fam520Title; familyColor = '#dc2626'; }
-      else if (!isCloud || /SSH|OS|IG\.SYSTEM|SYSTEM_LOG/i.test(code)) { familyBadge = '[SISTEMA / SSH-OS]'; familyColor = '#0284c7'; }
       else if (/bulkidentityguard|\.assignedgrid|idaas/i.test(code)) { familyBadge = '[IDaaS CLOUD]'; familyColor = '#0284c7'; }
+      else if (!isCloud || /SSH|OS|IG\.SYSTEM|SYSTEM_LOG/i.test(code)) { familyBadge = '[SISTEMA / SSH-OS]'; familyColor = '#0284c7'; }
 
       let typeBadge = '';
       if (/AWS-S3|S3-404|ORA-|JDBC_SQL_EXCEPTION|SQL_EXCEPTION|JVM_OOM|TOMCAT_(?:SSL_TLS|LDAP_ERROR|NETWORK_ERROR|DEPLOY_ERROR|JAVA_EXCEPTION|SEVERE)|5201000|OutOfMemory|SQLException|Connection pool|EOF/i.test(code) || /The specified key does not exist|snapshot too old/i.test(sampleRaw)) {
@@ -4511,12 +4566,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       let docLink = '';
-      if (isCloud && /bulkidentityguard|\.assignedgrid|AWS-S3|S3-404/i.test(code)) {
-        docLink = `<div style="margin-top:4px;"><a href="https://docs.trustedauth.com/docs/perform-bulk-operations/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[Docs] Entrust IDaaS Bulk Operations' : '[Doc] Entrust IDaaS: Bulk Operations'}</a></div>`;
-      } else if (/520|^AUD|SSH|IG\.SYSTEM/i.test(code)) {
-        docLink = `<div style="margin-top:4px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[TrustedCare] Official IdentityGuard Portal' : '[TrustedCare] Portal Oficial & Manual IdentityGuard'}</a></div>`;
-      } else if (/ORA/i.test(code)) {
+      if (/bulkidentityguard|\.assignedgrid|idg_migration/i.test(code)) {
+        const uUrl = /add\.error\.password/i.test(code) ? 'https://docs.trustedauth.com/docs/authentication-and-security/' : 'https://docs.trustedauth.com/docs/migration/';
+        docLink = `<div style="margin-top:4px;"><a href="${uUrl}" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[Docs] Entrust IDaaS Migration' : '[Doc] Entrust IDaaS: Migration Docs'}</a></div>`;
+      } else if (/^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(code)) {
         docLink = `<div style="margin-top:4px;"><a href="https://docs.oracle.com/error-help/db/" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[Docs] Oracle DB Error Guide' : '[Doc] Guía Oficial Oracle DB'}</a></div>`;
+      } else if (/^5(?:2\d{4,5}|[013-9]\d{5})$|^AUD|^TOMCAT_|^JVM_|SSH|IG\.SYSTEM/i.test(code)) {
+        docLink = `<div style="margin-top:4px;"><a href="https://trustedcare.entrust.com" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${isEn ? '[TrustedCare] IdentityGuard Docs' : '[TrustedCare] Portal Oficial & Manual IdentityGuard'}</a></div>`;
       }
 
       return { code, count, sampleRaw, sampleFile, sampleTime, sampleLine, bDiag, pctStr, affectedUsersBadges, affectedUsersTotalCount, evidenceMetaHtml, familyBadge, familyColor, typeBadge, docLink };
@@ -4657,7 +4713,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const userCensusReportRowsHtmlArr = [];
-    const maxDisplayCensus = sortedForensicUsers.length <= 100 ? sortedForensicUsers.length : 40;
+    const maxDisplayCensus = sortedForensicUsers.length > 60 ? 25 : sortedForensicUsers.length;
     sortedForensicUsers.slice(0, maxDisplayCensus).forEach((u, uIdx) => {
       const isAutoRecovered = /Auto-Recuperaci/i.test(u.patternCategory || '');
       const uCodesKeys = Object.keys(u.codes || {}).join(' ').toLowerCase();
@@ -4713,10 +4769,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const displayedCensusCount = Math.min(maxDisplayCensus, sortedForensicUsers.length);
     if (totalValidUsersCount > displayedCensusCount) {
       const extraUsers = totalValidUsersCount - displayedCensusCount;
+      const csvClientQ = encodeURIComponent(activeClient?.name || '');
+      const csvMaskQ = isPiiMaskEnabled() ? '&maskPii=1' : '';
       const extraUsrMsg = isEn
-        ? `+ ${extraUsers.toLocaleString()} additional users available in CSV export / User Census tab`
-        : `+ ${extraUsers.toLocaleString()} usuarios adicionales disponibles en exportación CSV / pestaña Censo`;
-      userCensusReportRowsHtml += `<tr><td colspan="5" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">${extraUsrMsg}</td></tr>`;
+        ? `Showing Top ${displayedCensusCount} most recurrent accounts out of ${totalValidUsersCount.toLocaleString()} (${extraUsers.toLocaleString()} additional accounts exported in companion CSV <code>06_Censo_Completo_100pct_*.csv</code> inside Delivery .ZIP)`
+        : `Mostrando <strong>Top ${displayedCensusCount}</strong> cuentas más reincidentes de <strong>${totalValidUsersCount.toLocaleString()}</strong> (${extraUsers.toLocaleString()} cuentas adicionales incluidas en CSV adjunto <code>06_Censo_Completo_100pct_*.csv</code> del Paquete .ZIP)`;
+      const csvDlBtn = state.isServerApi
+        ? ` <a class="no-print" href="/api/users-export?client=${csvClientQ}${csvMaskQ}" download style="display:inline-block; margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:4px; text-decoration:none; font-weight:700; font-size:9.5px;">Descargar Censo CSV (100%)</a>`
+        : '';
+      userCensusReportRowsHtml += `<tr><td colspan="5" style="padding:8px 10px; border:1px solid #cbd5e1; background:#eff6ff; color:#0c4a6e; font-size:10px; text-align:center; font-weight:600;">${extraUsrMsg}${csvDlBtn}</td></tr>`;
     }
 
     const userOriginHosts = Array.from(new Set(sortedForensicUsers.flatMap(u => Array.from(u.ips || []).filter(Boolean))));
@@ -4755,6 +4816,11 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       const renderGroupBlock = (badgeText, badgeBg, badgeClr, badgeBdr, codeName, list, causeText, actionHtml, gridBdr, gridBg) => {
         if (!list.length) return '';
+        const capCount = list.length > 65 ? 25 : list.length;
+        const shownList = list.slice(0, capCount);
+        const capNote = list.length > capCount
+          ? `<div style="margin-top:5px; font-size:9.5px; color:#0c4a6e; background:#eff6ff; border:1px solid #bae6fd; border-radius:4px; padding:4px 8px;">Mostrando <strong>Top ${capCount}</strong> de <strong>${list.length.toLocaleString()}</strong> cuentas. El censo completo se incluye en <code>06_Censo_Completo_100pct_*.csv</code> del Paquete .ZIP.</div>`
+          : '';
         return `
           <div style="border:1px solid ${badgeBdr}; border-left:4px solid ${badgeClr}; border-radius:6px; padding:10px 12px; margin-bottom:12px; background:#ffffff; page-break-inside:avoid; break-inside:avoid;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
@@ -4762,12 +4828,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span style="display:inline-block; white-space:nowrap; background:${badgeBg}; color:${badgeClr}; border:1px solid ${badgeBdr}; padding:2px 7px; border-radius:4px; font-weight:800; font-size:9.5px; margin-right:6px;">${badgeText}</span>
                 <code style="font-size:10.5px; color:#0a3d6d; font-weight:700;">${escapeHtml(codeName)}</code>
               </div>
-              <strong style="font-family:monospace; font-size:11px; color:${badgeClr};">${list.length.toLocaleString()} cuenta(s)</strong>
+              <strong style="font-family:monospace; font-size:11px; color:${badgeClr};">${fmtCount(list.length, 'cuenta', 'cuentas')}</strong>
             </div>
             <div style="font-size:10px; color:#334155; line-height:1.45; margin-bottom:4px;">
               <strong>Causa común:</strong> ${escapeHtml(causeText)} &nbsp;|&nbsp; <strong>Acción:</strong> ${actionHtml}
             </div>
-            ${renderCompactUserGrid(list, gridBdr, gridBg)}
+            ${renderCompactUserGrid(shownList, gridBdr, gridBg)}
+            ${capNote}
           </div>`;
       };
       const dupCnt = grpDup.length;
@@ -4942,7 +5009,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tomcatErrSummary = Math.max(Number(tomcatHealthObj.totalTomcatErrors || 0), computedTomcatFailSum);
     const tomcatWarnSummary = Number(tomcatHealthObj.totalTomcatWarnings || 0);
 
-    const isCloudInfraNa = isCloud && dbHealthObj.totalDbIncidents === 0 && tomcatErrSummary === 0 && tomcatWarnSummary === 0;
+    const isCloudInfraNa = isCloud && !isHybrid && dbHealthObj.totalDbIncidents === 0 && tomcatErrSummary === 0 && tomcatWarnSummary === 0;
     const cloudInfraNoticeHtml = isCloudInfraNa
       ? `<div style="background:#eff6ff; border:1px solid #93c5fd; border-left:5px solid #0284c7; padding:12px 14px; border-radius:6px; margin-bottom:10px; font-size:11px; color:#0c4a6e; line-height:1.55;">
           <strong>[INFO - LOG DESCARGADO DESDE ENTRUST IDAAS CLOUD]</strong> Este archivo fue descargado directamente desde la consola de <strong>Entrust IDaaS Cloud</strong>. Por tratarse de un servicio SaaS gestionado por Entrust, este log <strong>no contiene trazas locales</strong> de Base de Datos Oracle (<code>ORA-</code> / pool JDBC), Apache Tomcat / JVM (<code>catalina.out</code>), conectividad JNDI/LDAPS local ni puertos On-Premise (<code>8444/8443</code>).<br>
@@ -5142,18 +5209,37 @@ document.addEventListener('DOMContentLoaded', () => {
     const topUsersChipsBlock = topFailedUsersPills
       ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 8px 0;">${topFailedUsersPills}</div>`
       : '';
+    // Telemetría de Latencia conectada con Veredicto y Roadmap (Front 2: p95 > 1,000 ms o Max > 5,000 ms)
+    const latSumRpt = fmData?.latencyTelemetry?.summary || null;
+    const latTxCnt = Number(latSumRpt?.txCount || 0);
+    const latP95Ms = Number(latSumRpt?.p95Ms || 0);
+    const latP99Ms = Number(latSumRpt?.p99Ms || 0);
+    const latMaxMs = Number(latSumRpt?.maxMs || 0);
+    const hasLatencyDegradation = latTxCnt > 0 && (latP95Ms > 1000 || latMaxMs > 5000);
+    const worstLatOp = [...(Array.isArray(fmData?.latencyTelemetry?.byOperation) ? fmData.latencyTelemetry.byOperation : [])]
+      .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0] || null;
+    const worstLatNode = [...(Array.isArray(fmData?.latencyTelemetry?.byNode) ? fmData.latencyTelemetry.byNode : [])]
+      .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0] || null;
+    const fmtMsSec = (ms) => ms >= 1000 ? `${(ms / 1000).toFixed(2)} s (${ms.toLocaleString()} ms)` : `${ms.toLocaleString()} ms`;
+    const phase1LatencyHtml = hasLatencyDegradation
+      ? `<div style="background:#ffffff; border:1px solid #fdba74; border-left:3px solid #ea580c; border-radius:4px; padding:6px 8px; margin-bottom:6px; font-size:10px; color:#9a3412;"><strong>[DEGRADACIÓN DE LATENCIA JDBC/API]:</strong> Se detectó <strong>p95 = ${fmtMsSec(latP95Ms)}</strong>, <strong>p99 = ${fmtMsSec(latP99Ms)}</strong> y <strong>Máx = ${fmtMsSec(latMaxMs)}</strong>${worstLatOp ? ` en <code>${escapeHtml(worstLatOp.operation || '')}</code>` : ''}${worstLatNode ? ` (nodo <code>${escapeHtml(worstLatNode.nodeName || '')}</code>)` : ''}. Auditar de inmediato pool JDBC, hilos bloqueados en Tomcat y consultas lentas.</div>`
+      : '';
+    const phase2LatencyHtml = hasLatencyDegradation
+      ? `<br>• <strong>Remediación de Latencia JDBC/Oracle:</strong> Revisar planes de ejecución/índices Oracle para <code>${escapeHtml(worstLatOp?.operation || 'UpdateUserInfo / JDBC')}</code>, ajustar <code>maxActive</code> JDBC / <code>maxThreads</code> Tomcat${worstLatNode?.nodeName ? ` en <code>${escapeHtml(worstLatNode.nodeName)}</code>` : ''} y validar latencia hacia LDAP/AD.`
+      : '';
+
     const phase1CoreBody = (isCloud && isIdaasMigration)
       ? `<div style="margin-bottom:6px;">• Auditar las <strong>${usersWithErrorsCount.toLocaleString()}</strong> cuenta(s) afectadas en el log descargado desde <strong>Entrust IDaaS Cloud</strong>:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar los <strong>${countSysOrIdaasTotal.toLocaleString()}</strong> error(es) de migración/importación IDaaS (<code>duplicate_user</code>, <code>entry_unprocessed</code>, <code>add.error.password</code>) directamente en la <strong>Consola de Administración Entrust IDaaS</strong> (<code>People -&gt; Users</code> / <code>Bulk Operations</code>).</div><div>• Confirmar qué cuentas ya existen activamente en el tenant IDaaS antes de re-ejecutar el paquete de migración.</div>`
       : ((usersWithErrorsCount > 0 || count520Total > 0 || countAudTotal > 0 || countTomcatErrTotal > 0)
         ? `<div style="margin-bottom:6px;">• Auditar ${lockedUsersCount > 0 ? `<strong>${lockedUsersCount}</strong> cuenta(s) bloqueada(s) activa(s) y ` : ''}<strong>${usersWithErrorsCount}</strong> cuenta(s) con fallos registrados${recoveredLockCount > 0 ? ` (${recoveredLockCount} con bloqueo previo recuperado)` : ''}:</div>${topUsersChipsBlock}<div style="margin-bottom:6px;">• Revisar <strong>${count520Total.toLocaleString()}</strong> errores <code>5xxxxx/520xxx</code>, <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallos Tomcat/JVM y <strong>${countAudCritTotal.toLocaleString()}</strong> eventos <code>AUD</code> críticos (${countAudTotal.toLocaleString()} totales).</div><div>• Validar accesos administrativos y trazas de sistema (${countSysOrIdaasTotal.toLocaleString()} eventos).</div>`
         : `• Operación inmediata sin bloqueos críticos activos (0 cuentas bloqueadas).<br>• Mantener monitoreo preventivo sobre servicios de autenticación Entrust IdentityGuard OnPremise.`);
-    const dynamicPhase1Html = `${phase1RedFlagHtml}${phase1CoreBody}`;
+    const dynamicPhase1Html = `${phase1RedFlagHtml}${phase1LatencyHtml}${phase1CoreBody}`;
 
     const dynamicPhase2Html = (isCloud && isIdaasMigration)
-      ? `• <strong>Infraestructura OnPremise (Oracle / Tomcat): N/A (Log descargado desde Entrust IDaaS Cloud)</strong> — no requiere intervención sobre BD Oracle ni <code>catalina.out</code>.<br>• Depurar y deduplicar el archivo de exportación IdentityGuard (<code>.dat</code>) para eliminar colisiones <code>bulkidentityguard.migration.duplicate_user</code>.<br>• Inspeccionar atributos faltantes/inválidos en los registros <code>bulkidentityguard.migration.entry_unprocessed</code> y confirmar la política de conservación de contraseñas para <code>bulkidentityguard.add.error.password</code>.`
+      ? `• <strong>Infraestructura OnPremise (Oracle / Tomcat): N/A (Log descargado desde Entrust IDaaS Cloud)</strong> — no requiere intervención sobre BD Oracle ni <code>catalina.out</code>.<br>• Depurar y deduplicar el archivo de exportación IdentityGuard (<code>.dat</code>) para eliminar colisiones <code>bulkidentityguard.migration.duplicate_user</code>.<br>• Inspeccionar atributos faltantes/inválidos en los registros <code>bulkidentityguard.migration.entry_unprocessed</code> y confirmar la política de conservación de contraseñas para <code style="white-space:nowrap;">bulkidentityguard.add.error.password</code>.`
       : (countOraTotal > 0 || dbHealthObj.totalDbIncidents > 0 || countTomcatErrTotal > 0
-        ? `• Atender <strong>${Math.max(dbHealthObj.totalDbIncidents || 0, countOraTotal).toLocaleString()}</strong> incidente(s) de persistencia Oracle/JDBC y <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallo(s) Tomcat/JVM.<br>• Ajustar parámetros de pool JDBC/Tomcat y memoria JVM en <code>catalina.out</code> / <code>server.xml</code>.<br>• Sincronizar identidades afectadas en repositorio LDAP/Active Directory.`
-        : `• <strong>Base de Datos y Tomcat Saludables (0 errores ORA/JDBC/JVM):</strong> No se requiere intervención de emergencia sobre Oracle DB ni Catalina.<br>• Sincronizar y depurar en LDAP/AD las cuentas que registraron intentos fallidos de credencial o reto.<br>• Verificar vigencia de tokens/tarjetas Grid de los usuarios con fricción.`);
+        ? `• Atender <strong>${Math.max(dbHealthObj.totalDbIncidents || 0, countOraTotal).toLocaleString()}</strong> incidente(s) de persistencia Oracle/JDBC y <strong>${countTomcatErrTotal.toLocaleString()}</strong> fallo(s) Tomcat/JVM.<br>• Ajustar parámetros de pool JDBC/Tomcat y memoria JVM en <code>catalina.out</code> / <code>server.xml</code>.<br>• Sincronizar identidades afectadas en repositorio LDAP/Active Directory.${phase2LatencyHtml}`
+        : `• <strong>Base de Datos y Tomcat Saludables (0 errores ORA/JDBC/JVM):</strong> No se requiere intervención de emergencia sobre Oracle DB ni Catalina.<br>• Sincronizar y depurar en LDAP/AD las cuentas que registraron intentos fallidos de credencial o reto.<br>• Verificar vigencia de tokens/tarjetas Grid de los usuarios con fricción.${phase2LatencyHtml}`);
 
     const dynamicPhase3Html = (isCloud && isIdaasMigration)
       ? `• Consultar la guía oficial de migración de <strong>Entrust IDaaS Cloud (incl. Release 5.48)</strong> en <a href="https://docs.trustedauth.com/docs/migration/" target="_blank" style="color:#166534; text-decoration:underline; font-weight:bold;">docs.trustedauth.com/docs/migration</a> y boletines en <a href="https://trustedcare.entrust.com" target="_blank" style="color:#166534; text-decoration:underline; font-weight:bold;">trustedcare.entrust.com</a>.<br>• Validar en IDaaS los autenticadores migrados (Grid / Soft Token / Passkey) antes del corte desde <strong>${escapeHtml(activeClient.version)}</strong>.<br>• Mantener trazabilidad continua de auditoría y cumplimiento normativo SUDEBAN / ISO 27001.`
@@ -5172,9 +5258,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isIdaasDataQualityBatch && (dupMigCount + pwdMigCount) >= Math.ceil(criticalLogsCount * 0.5)) {
       verdictLevel = isEn ? 'LOW / MEDIUM (DATA QUALITY)' : 'BAJO / MEDIO (CALIDAD DE DATOS)';
       verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '[CALIDAD DE DATOS]';
-    } else if (dbIncidentsReal > 0 || countTomcatErrTotal > 0 || countAudCritTotal > 0 || (isCloud && criticalLogsCount > 0 && calculatedHealth < 80)) {
+    } else if (dbIncidentsReal > 0 || countTomcatErrTotal > 0 || countAudCritTotal > 0 || (isCloud && criticalLogsCount > 0 && calculatedHealth < 80) || (hasLatencyDegradation && (latP95Ms >= 3000 || latMaxMs >= 10000))) {
       verdictLevel = 'ALTO'; verdictColor = '#dc2626'; verdictBg = '#fef2f2'; verdictIcon = '[CRÍTICO]';
-    } else if (lockedUsersCount > 0 || recoveredLockCount > 0 || count520Total > 0 || (isCloud && criticalLogsCount > 0)) {
+    } else if (lockedUsersCount > 0 || recoveredLockCount > 0 || count520Total > 0 || hasLatencyDegradation || (isCloud && criticalLogsCount > 0)) {
       verdictLevel = 'MEDIO'; verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '[ALERTA]';
     }
     const topThreeHtml = sortedIncidents.slice(0, 3).map((it, i) => `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #cbd5e1; font-size:11px;"><span><strong>${i + 1}.</strong> <code>${escapeHtml(it.code)}</code></span><strong style="font-family:monospace;">${it.count.toLocaleString()} (${formatPctStr(it.count, totalCount)})</strong></div>`).join('') || `<div style="font-size:11px; color:#64748b;">Sin códigos de error en la muestra.</div>`;
@@ -5197,16 +5283,35 @@ document.addEventListener('DOMContentLoaded', () => {
     const verdictInfraLine = (isCloud && dbIncidentsReal === 0 && countTomcatErrTotal === 0)
       ? `<div>• Infraestructura OnPremise (Oracle DB / Tomcat): <strong>N/A — Log descargado desde Entrust IDaaS Cloud</strong> (sin trazas locales de Oracle/Catalina).</div>`
       : `<div>• Base de datos: <strong>${dbIncidentsReal === 0 ? 'SALUDABLE (0 errores ORA/JDBC)' : dbIncidentsReal.toLocaleString() + ' incidentes de persistencia'}</strong> • Tomcat/JVM: <strong>${countTomcatErrTotal === 0 ? 'SALUDABLE' : countTomcatErrTotal.toLocaleString() + ' fallos críticos'}</strong>.</div>`;
+    const verdictLatencyLine = hasLatencyDegradation
+      ? `<div style="background:#fff7ed; border:1px solid #fdba74; border-left:3px solid #ea580c; border-radius:4px; padding:5px 8px; margin:5px 0; font-size:10.5px; color:#9a3412;"><strong>[DEGRADACIÓN DE LATENCIA JDBC/API]:</strong> <strong>p95 = ${fmtMsSec(latP95Ms)}</strong> • <strong>p99 = ${fmtMsSec(latP99Ms)}</strong> • <strong>Máx = ${fmtMsSec(latMaxMs)}</strong> (${latTxCnt.toLocaleString()} txs)${worstLatOp ? ` — operación crítica: <code>${escapeHtml(worstLatOp.operation || '')}</code>` : ''}${worstLatNode ? ` en nodo <code>${escapeHtml(worstLatNode.nodeName || '')}</code>` : ''}. Revisar pool JDBC, índices Oracle e hilos Tomcat.</div>`
+      : '';
+    const hybridVerdictSplitHtml = isHybrid
+      ? `<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:6px 0 8px 0;">
+          <div style="background:#ffffff; border:1px solid #cbd5e1; border-left:3px solid #0a3d6d; border-radius:4px; padding:7px 9px; font-size:10.5px;">
+            <strong style="color:#0a3d6d;">BLOQUE A — Operación On-Premise (IdentityGuard)</strong><br>
+            • <code>520xxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>Tomcat/JVM</code>: <strong>${countTomcatErrTotal.toLocaleString()}</strong> • <code>ORA/JDBC</code>: <strong>${dbIncidentsReal.toLocaleString()}</strong> • <code>AUD Críticos</code>: <strong>${countAudCritTotal.toLocaleString()}</strong>.<br>
+            • Infraestructura local evaluada en Secciones 8 y 9 (sin omitir BD/Tomcat).
+          </div>
+          <div style="background:#ffffff; border:1px solid #bae6fd; border-left:3px solid #0284c7; border-radius:4px; padding:7px 9px; font-size:10.5px;">
+            <strong style="color:#0369a1;">BLOQUE B — Migración Entrust IDaaS Cloud</strong><br>
+            • <code>duplicate_user</code>: <strong>${dupMigCount.toLocaleString()}</strong> • <code>entry_unprocessed</code>: <strong>${unprocMigCount.toLocaleString()}</strong> • <code>add.error.password</code>: <strong>${pwdMigCount.toLocaleString()}</strong>.<br>
+            • Eventos de calidad de datos de migración separados del tráfico productivo On-Premise.
+          </div>
+        </div>`
+      : '';
     const executiveVerdictHtml = `
       <div style="background:${verdictBg}; border:1.5px solid ${verdictColor}; border-left:8px solid ${verdictColor}; border-radius:8px; padding:16px 18px; margin-bottom:22px; page-break-inside:avoid; break-inside:avoid;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div style="font-size:15px; font-weight:900; color:${verdictColor};">${verdictIcon} VEREDICTO EJECUTIVO — NIVEL DE RIESGO ${verdictLevel}</div>
           <div style="font-size:10px; color:#475569; font-family:monospace;">Basado en ${totalCount.toLocaleString()} eventos • ${totalValidUsersCount.toLocaleString()} usuarios nominales</div>
         </div>
+        ${hybridVerdictSplitHtml}
         <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:16px;">
           <div style="font-size:11.5px; color:#1e293b; line-height:1.55;">
             ${verdictOriginLine}
             ${verdictSampleDisclaimerLine}
+            ${verdictLatencyLine}
             <div>• <strong>${usersWithErrorsCount.toLocaleString()}</strong> de <strong>${totalValidUsersCount.toLocaleString()}</strong> usuarios presentan incidencias; <strong>${lockedUsersCount.toLocaleString()}</strong> con bloqueo activo${recoveredLockCount > 0 ? ` (<strong>${recoveredLockCount.toLocaleString()}</strong> con bloqueo previo recuperado)` : ''}.</div>
             ${verdictFamiliesLine}
             ${verdictScopeDetailLine}
@@ -5377,32 +5482,32 @@ document.addEventListener('DOMContentLoaded', () => {
     const filesInventorySectionHtml = `
       <div style="margin-top:20px; margin-bottom:25px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
-          3. Inventario Forense &amp; Desglose por Fuentes y Archivos Rotados [${auditedFiles.length} Archivos Auditados | ${totalCount.toLocaleString()} Eventos]
+          3. Inventario Forense &amp; Desglose por Fuentes y Archivos Rotados [${fmtCount(auditedFiles.length, 'Archivo Auditado', 'Archivos Auditados')} | ${totalCount.toLocaleString()} Eventos]
         </h3>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px;">
           <div style="background:#f0f9ff; border:1px solid #bae6fd; padding:10px 12px; border-radius:6px; font-size:11px;">
             <div style="color:#0369a1; font-size:10px; font-weight:800; text-transform:uppercase;">Total Archivos Auditados</div>
-            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#0a3d6d; margin-top:2px;">${auditedFiles.length} Archivos</div>
+            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#0a3d6d; margin-top:2px;">${fmtCount(auditedFiles.length, 'Archivo', 'Archivos')}</div>
             <div style="font-size:9.5px; color:#64748b; margin-top:2px;">${idaasFilesCount > 0 ? `IDaaS Cloud (${idaasFilesCount}) / Core (${coreFilesCount})` : `Core (${coreFilesCount}) / Otros (${otherFilesCount})`}</div>
           </div>
           <div style="background:#fef2f2; border:1px solid #fecaca; padding:10px 12px; border-radius:6px; font-size:11px;">
             <div style="color:#b91c1c; font-size:10px; font-weight:800; text-transform:uppercase;">Archivos con Incidentes</div>
-            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#dc2626; margin-top:2px;">${filesWithErrorsCount} Archivo(s)</div>
+            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#dc2626; margin-top:2px;">${fmtCount(filesWithErrorsCount, 'Archivo', 'Archivos')}</div>
             <div style="font-size:9.5px; color:#64748b; margin-top:2px;">Concentran los fallos críticos</div>
           </div>
           <div style="background:#fef3c7; border:1px solid #fde68a; padding:10px 12px; border-radius:6px; font-size:11px;">
             <div style="color:#92400e; font-size:10px; font-weight:800; text-transform:uppercase;">Auditoría (AUD)</div>
-            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#d97706; margin-top:2px;">${auditFilesCount} Archivo(s)</div>
+            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#d97706; margin-top:2px;">${fmtCount(auditFilesCount, 'Archivo', 'Archivos')}</div>
             <div style="font-size:9.5px; color:#64748b; margin-top:2px;">Trazas legales sin pérdida</div>
           </div>
           <div style="background:#fff7ed; border:1px solid #fed7aa; padding:10px 12px; border-radius:6px; font-size:11px;">
             <div style="color:#c2410c; font-size:10px; font-weight:800; text-transform:uppercase;">Tomcat / JVM</div>
-            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#ea580c; margin-top:2px;">${tomcatFilesCount} Archivo(s)</div>
+            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#ea580c; margin-top:2px;">${fmtCount(tomcatFilesCount, 'Archivo', 'Archivos')}</div>
             <div style="font-size:9.5px; color:#64748b; margin-top:2px;">Logs catalina.out</div>
           </div>
           <div style="background:#f0fdf4; border:1px solid #bbf7d0; padding:10px 12px; border-radius:6px; font-size:11px;">
             <div style="color:#15803d; font-size:10px; font-weight:800; text-transform:uppercase;">Gateway &amp; SAM</div>
-            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#16a34a; margin-top:2px;">${samFilesCount} Archivo(s)</div>
+            <div style="font-family:monospace; font-weight:900; font-size:18px; color:#16a34a; margin-top:2px;">${fmtCount(samFilesCount, 'Archivo', 'Archivos')}</div>
             <div style="font-size:9.5px; color:#64748b; margin-top:2px;">Puntos de entrada transaccional</div>
           </div>
         </div>
@@ -5474,12 +5579,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const masterEvidenceHtml = isCompactCloudMigration
         ? `<div style="margin-top:5px; padding:4px 6px; background:#f1f5f9; border-left:2px solid #0284c7; border-radius:3px; font-family:monospace; font-size:8.8px; color:#334155;"><strong>Evidencia:</strong> ${escapeHtml(itemSampleFile)} (<strong>Línea #${itemSampleLine}</strong>)${itemSampleRaw ? `<br><span style="color:#0f172a; overflow-wrap:anywhere; word-break:break-word;">${escapeHtml(maskPiiText(itemSampleRaw).slice(0, 155))}</span>` : ''}</div>`
         : '';
-      const docUrl520 = isCompactCloudMigration
+      // Front 3: Enrutar enlace de documentación estrictamente por familia del código (NUNCA 520xxx -> IDaaS Migration Docs)
+      const isCloudMigCode = /bulkidentityguard|\.assignedgrid|idg_migration/i.test(code);
+      const isOraDbCode = /^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(code);
+      const docUrl520 = isCloudMigCode
         ? (/add\.error\.password/i.test(code) ? 'https://docs.trustedauth.com/docs/authentication-and-security/' : 'https://docs.trustedauth.com/docs/migration/')
-        : 'https://trustedcare.entrust.com';
-      const docLabel520 = isCompactCloudMigration
+        : (isOraDbCode ? 'https://docs.oracle.com/error-help/db/' : 'https://trustedcare.entrust.com');
+      const docLabel520 = isCloudMigCode
         ? (/add\.error\.password/i.test(code) ? 'Entrust IDaaS: Auth & Security' : 'Entrust IDaaS: Migration Docs')
-        : 'Entrust TrustedCare KB';
+        : (isOraDbCode ? 'Oracle DB Error Guide' : 'IdentityGuard Docs / TrustedCare');
       const codeBadgeBg = isIdaasDataQualityBatch && /duplicate_user/i.test(code) ? '#fef3c7' : (isIdaasDataQualityBatch && /add\.error\.password/i.test(code) ? '#e0f2fe' : '#fee2e2');
       const codeBadgeClr = isIdaasDataQualityBatch && /duplicate_user/i.test(code) ? '#92400e' : (isIdaasDataQualityBatch && /add\.error\.password/i.test(code) ? '#0369a1' : '#b91c1c');
       const codeBadgeBdr = isIdaasDataQualityBatch && /duplicate_user/i.test(code) ? '#fcd34d' : (isIdaasDataQualityBatch && /add\.error\.password/i.test(code) ? '#7dd3fc' : '#fca5a5');
@@ -5527,6 +5635,53 @@ document.addEventListener('DOMContentLoaded', () => {
       ? `Se consolidaron en una sola tabla maestra los <strong>${incidents520.length}</strong> códigos presentes en la muestra (<strong>${dupMigCount.toLocaleString()}</strong> duplicados ya migrados • <strong>${unprocMigCount.toLocaleString()}</strong> no procesables • <strong>${pwdMigCount.toLocaleString()}</strong> contraseña preexistente), con evidencia exacta por número de línea del archivo fuente.`
       : `Se identificaron <strong>${incidents520.length}</strong> códigos de error/fallo distintos (<code>520xxx/5xxxxx</code>: <strong>${count520Total.toLocaleString()}</strong> • <code>Tomcat/JVM</code>: <strong>${countTomcatErrTotal.toLocaleString()}</strong> • <code>ORA/JDBC</code>: <strong>${countOraTotal.toLocaleString()}</strong> • <code>AUD Críticos</code>: <strong>${countAudCritTotal.toLocaleString()}</strong> • <code>Otros Fallos</code>: <strong>${countOtherCritTotal.toLocaleString()}</strong> • Total fallos críticos: <strong>${criticalLogsCount.toLocaleString()}</strong>). La tabla inferior muestra el 100% de las familias de error presentes en los archivos auditados.`;
 
+    const incidents520OnPrem = incidents520.filter(i => !/bulkidentityguard|\.assignedgrid|idg_migration/i.test(String(i.code || '')));
+    const incidents520Cloud = incidents520.filter(i => /bulkidentityguard|\.assignedgrid|idg_migration/i.test(String(i.code || '')));
+    const buildRowsSubsetHtml = (subset) => {
+      const acc = [];
+      subset.forEach((item, sIdx) => {
+        const { code, diag, service } = item;
+        const count = Number(item.failCount || 0) > 0 ? Number(item.failCount) : Number(item.count || 0);
+        const famTag = numericEntrustRe.test(code) ? '520xxx Core'
+          : (/^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$|JdbcCardRepository|BlobAccess/i.test(code) ? 'ORA / JDBC'
+          : (/^(?:TOMCAT_|JVM_)/i.test(code) ? 'Tomcat / JVM'
+          : (/bulkidentityguard|\.assignedgrid|idg_migration/i.test(code) ? 'IDaaS Cloud (Migración)' : 'AUD / Sistema Fallo')));
+        const rawB = getBilingualDiagnostic(diag, code, service, isEn);
+        const bD = rawB ? { ...rawB, title: stripReportEmojis(rawB.title || ''), meaning: stripReportEmojis(rawB.meaning || ''), rootCause: stripReportEmojis(rawB.rootCause || ''), remediation: stripReportEmojis(rawB.remediation || '') } : rawB;
+        const pctS = formatPctStr(count, totalCount);
+        const cu = codeToUsersLookup[code] || codeToUsersLookup[String(code).toUpperCase()] || { users: [], uniqueUsersCount: 0 };
+        const cuArr = Array.isArray(cu) ? cu : (cu.users || []);
+        const cuTot = Array.isArray(cu) ? cu.length : Math.max(cuArr.length, Number(cu.uniqueUsersCount || 0));
+        const uPills = cuArr.length > 0
+          ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:3px; margin-top:4px;">` + cuArr.slice(0, 5).map(u => `<span class="rpt-user-pill" style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; overflow:visible; background:#e0f2fe; color:#0369a1; padding:1px 6px; border-radius:3px; font-family:'Segoe UI', Arial, sans-serif; letter-spacing:0.35px; font-size:10px; font-weight:700;">${escapeHtml(maskPiiUser(u.user))} (${u.count}x)</span>`).join('') + (cuTot > 5 ? ` <span style="font-size:9.5px; color:#64748b; align-self:center;">+${(cuTot - 5).toLocaleString()} (${cuTot.toLocaleString()} totales)</span>` : '') + `</div>`
+          : '<span style="font-size:9px; color:#64748b; font-family:monospace;">Sin usuario nominal / Error de socket de motor</span>';
+        const isCM = /bulkidentityguard|\.assignedgrid|idg_migration/i.test(code);
+        const isOD = /^ORA-|^JDBC_SQL_EXCEPTION$|^SQL_EXCEPTION$/i.test(code);
+        const dUrl = isCM ? (/add\.error\.password/i.test(code) ? 'https://docs.trustedauth.com/docs/authentication-and-security/' : 'https://docs.trustedauth.com/docs/migration/') : (isOD ? 'https://docs.oracle.com/error-help/db/' : 'https://trustedcare.entrust.com');
+        const dLbl = isCM ? (/add\.error\.password/i.test(code) ? 'Entrust IDaaS: Auth & Security' : 'Entrust IDaaS: Migration Docs') : (isOD ? 'Oracle DB Error Guide' : 'IdentityGuard Docs / TrustedCare');
+        acc.push(`<tr style="background:${sIdx % 2 === 0 ? '#ffffff' : (isCM ? '#f0f9ff' : '#fef2f2')}; page-break-inside:avoid; break-inside:avoid;">
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; text-align:center;"><code style="background:${isCM ? '#e0f2fe' : '#fee2e2'}; color:${isCM ? '#0369a1' : '#b91c1c'}; font-weight:900; font-size:10px; padding:2px 6px; border-radius:3px; border:1px solid ${isCM ? '#7dd3fc' : '#fca5a5'}; overflow-wrap:anywhere; word-break:break-word; display:inline-block;">${escapeHtml(code)}</code><div style="font-size:9px; color:${isCM ? '#0369a1' : '#dc2626'}; font-weight:700; margin-top:3px;">${famTag}</div></td>
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; text-align:center;"><div style="font-family:monospace; font-size:14px; font-weight:900; color:${isCM ? '#0369a1' : '#b91c1c'};">${count.toLocaleString()}</div><div style="font-size:9.5px; color:#64748b; font-weight:600;">(${pctS})</div></td>
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10.5px; color:#0f172a; line-height:1.45; overflow-wrap:anywhere; word-break:break-word;"><strong style="color:#0a3d6d;">${escapeHtml(bD.title || code)}:</strong> ${escapeHtml(bD.meaning || '')}<div style="margin-top:4px;">${uPills}</div></td>
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; color:${isCM ? '#334155' : '#7f1d1d'}; background:${isCM ? '#fffbeb' : '#fff5f5'}; line-height:1.45;"><strong>${escapeHtml(String(bD.rootCause || '').replace(/allowPasswordReset\s*=\s*true/g, 'allowPasswordReset=true'))}</strong></td>
+          <td style="padding:8px 6px; border:1px solid #cbd5e1; font-size:10px; color:#065f46; background:#f0fdf4; line-height:1.45;">${escapeHtml(bD.remediation || 'Consultar guía oficial').replace(/allowPasswordReset=true/g, '<code style="white-space:nowrap;">allowPasswordReset=true</code>')}<div style="margin-top:4px;"><a href="${dUrl}" target="_blank" style="color:#0284c7; text-decoration:underline; font-weight:bold; font-size:9.5px;">${dLbl}</a></div></td>
+        </tr>`);
+      });
+      return acc.join('');
+    };
+
+    const hybridTablesHtml = `
+      <div style="font-weight:800; color:#991b1b; font-size:11.5px; margin:8px 0 6px 0;">4A. Incidentes Operativos On-Premise (${incidents520OnPrem.length} códigos — IdentityGuard Core / Tomcat / ORA / AUD)</div>
+      <table class="report-table" style="width:100%; border-collapse:collapse; font-size:10.5px; table-layout:fixed; word-wrap:break-word; margin-bottom:14px;">
+        <thead><tr style="background:#991b1b; color:#ffffff; text-align:left;"><th style="padding:7px 6px; border:1px solid #991b1b; background:#991b1b; width:18%; text-align:center; color:#fff;">Código / Familia</th><th style="padding:7px 6px; border:1px solid #991b1b; background:#991b1b; width:10%; text-align:center; color:#fff;">Ocurrencias</th><th style="padding:7px 6px; border:1px solid #991b1b; background:#991b1b; width:30%; color:#fff;">Significado &amp; Usuarios</th><th style="padding:7px 6px; border:1px solid #991b1b; background:#991b1b; width:20%; color:#fff;">Causa Raíz Forense</th><th style="padding:7px 6px; border:1px solid #991b1b; background:#991b1b; width:22%; color:#fff;">Acción de Remediación</th></tr></thead>
+        <tbody>${buildRowsSubsetHtml(incidents520OnPrem)}</tbody>
+      </table>
+      <div style="font-weight:800; color:#0369a1; font-size:11.5px; margin:8px 0 6px 0;">4B. Incidentes de Migración Entrust IDaaS Cloud (${incidents520Cloud.length} códigos — bulkidentityguard.*)</div>
+      <table class="report-table" style="width:100%; border-collapse:collapse; font-size:10.5px; table-layout:fixed; word-wrap:break-word;">
+        <thead><tr style="background:#0369a1; color:#ffffff; text-align:left;"><th style="padding:7px 6px; border:1px solid #0369a1; background:#0369a1; width:18%; text-align:center; color:#fff;">Código / Familia</th><th style="padding:7px 6px; border:1px solid #0369a1; background:#0369a1; width:10%; text-align:center; color:#fff;">Ocurrencias</th><th style="padding:7px 6px; border:1px solid #0369a1; background:#0369a1; width:30%; color:#fff;">Significado &amp; Usuarios</th><th style="padding:7px 6px; border:1px solid #0369a1; background:#0369a1; width:20%; color:#fff;">Causa Raíz</th><th style="padding:7px 6px; border:1px solid #0369a1; background:#0369a1; width:22%; color:#fff;">Acción de Remediación (IDaaS)</th></tr></thead>
+        <tbody>${buildRowsSubsetHtml(incidents520Cloud)}</tbody>
+      </table>`;
+
     const top520ErrorsSectionHtml = `
       <div style="margin-top:20px; margin-bottom:25px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
@@ -5538,7 +5693,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ${incidents520.length > 0 ? sec4BannerBody : `No se registraron fallos críticos en los archivos analizados. Todos los sockets y servicios del kernel operaron normalmente.`}
           </div>
         </div>
-        ${incidents520.length > 0 ? `
+        ${incidents520.length > 0 ? (isHybrid && incidents520OnPrem.length > 0 && incidents520Cloud.length > 0 ? hybridTablesHtml : `
           <table class="report-table" style="width:100%; border-collapse:collapse; font-size:10.5px; table-layout:fixed; word-wrap:break-word;">
             <thead>
               <tr style="background:${sec4ThBg}; color:#ffffff; text-align:left;">
@@ -5553,7 +5708,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ${rows520Html}
             </tbody>
           </table>
-        ` : `
+        `) : `
           <div style="background:#f0fdf4; border:1px solid #bbf7d0; padding:12px 14px; border-radius:6px; color:#15803d; font-size:11.5px; font-weight:700;">
             [OK] No se registraron incidentes críticos en los archivos auditados.
           </div>
@@ -5771,11 +5926,14 @@ document.addEventListener('DOMContentLoaded', () => {
         <!-- Sección 8 (o 6 en Modo Compacto Cloud): Salud de BD / Alcance Infra Local Cloud -->
         <div id="rpt-sec-db" class="rpt-s-db">${dbAndPostMortemSectionHtml}</div>
 
-        <!-- Sección 9 (o 7 en Modo Compacto Cloud): Cronología & Mapa de Calor Temporal -->
-        <div id="rpt-sec-heatmap" class="rpt-s-tec">${generateTimelineHeatmapHtml(targetLogs, isCompactCloudMigration ? '7.' : '9.')}</div>
-
-        <!-- Sección 9B: Telemetría Operativa v3.18.1 (Latencia Real p95/p99, Consola Admin 8444 vs API 8443, Canales & Anomalías SOC) -->
-        ${buildOperationalTelemetryReportSectionHtml(fmData)}
+        <!-- Sección 9 (o 7 en Modo Compacto Cloud): Cronología & Mapa de Calor Temporal (omitida si no hay timestamps reales) -->
+        ${(() => {
+          const hmHtml = generateTimelineHeatmapHtml(targetLogs, isCompactCloudMigration ? '7.' : '9.');
+          const hasHm = Boolean(hmHtml && hmHtml.trim());
+          const telPrefix = hasHm ? '9B.' : (isCompactCloudMigration ? '7.' : '9.');
+          const telHtml = buildOperationalTelemetryReportSectionHtml(fmData, telPrefix);
+          return `${hasHm ? `<div id="rpt-sec-heatmap" class="rpt-s-tec">${hmHtml}</div>` : ''}${telHtml}`;
+        })()}
 
         ${(() => {
           const notes = window.notesEngine?.notes || [];
@@ -5862,6 +6020,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const corr = correlateMultiFileEvents();
 
     const isCloud = isActualCloudSample();
+    const isHybrid = classifyAuditEnvironmentMode().mode === 'HIBRIDO';
 
     const platformLabel = isCloud ? 'Entrust IDaaS Cloud' : `${activeClient.platform} (${activeClient.version})`;
     const totalCount = consolidated.totalLogs;
@@ -5954,14 +6113,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (mdFm && Array.isArray(mdFm.codeMatrix)) {
       mdFm.codeMatrix.forEach(cm => {
         if (!cm || !cm.code) return;
-        if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(cm.code)) return;
+        if (!isCloud && !isHybrid && /bulkidentityguard|\.assignedgrid|idaas/i.test(cm.code)) return;
         allGroupedCodes.set(cm.code, Number(cm.totalInteractions || 0));
       });
     }
     if (state.globalStreamMetrics?.topCodes) {
       state.globalStreamMetrics.topCodes.forEach(item => {
         if (!item || !item.code) return;
-        if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(item.code)) return;
+        if (!isCloud && !isHybrid && /bulkidentityguard|\.assignedgrid|idaas/i.test(item.code)) return;
         if (!allGroupedCodes.has(item.code)) {
           allGroupedCodes.set(item.code, item.count);
         }
@@ -5970,7 +6129,7 @@ document.addEventListener('DOMContentLoaded', () => {
     targetLogs.forEach(l => {
       let c = l.entrustCode || (window.knowledgeBaseEngine && window.knowledgeBaseEngine.extractErrorCodeFromText((l.message || '') + ' ' + (l.raw || '')));
       if (!c) return;
-      if (!isCloud && /bulkidentityguard|\.assignedgrid|idaas/i.test(c)) c = 'SSH-AUTH';
+      if (!isCloud && !isHybrid && /bulkidentityguard|\.assignedgrid|idaas/i.test(c)) c = 'SSH-AUTH';
       if (!state.globalStreamMetrics?.topCodes && !(mdFm && Array.isArray(mdFm.codeMatrix) && mdFm.codeMatrix.length > 0)) {
         allGroupedCodes.set(c, (allGroupedCodes.get(c) || 0) + 1);
       }
@@ -6188,6 +6347,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const ctxFm = reportCtx?.fmData || window.UserTraceReport?.forensicMatrixData || null;
+    const recLatSum = ctxFm?.latencyTelemetry?.summary || null;
+    const recLatP95 = Number(recLatSum?.p95Ms || 0);
+    const recLatP99 = Number(recLatSum?.p99Ms || 0);
+    const recLatMax = Number(recLatSum?.maxMs || 0);
+    if (Number(recLatSum?.txCount || 0) > 0 && (recLatP95 > 1000 || recLatMax > 5000)) {
+      const recWorstOp = [...(Array.isArray(ctxFm?.latencyTelemetry?.byOperation) ? ctxFm.latencyTelemetry.byOperation : [])]
+        .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0];
+      const recWorstNode = [...(Array.isArray(ctxFm?.latencyTelemetry?.byNode) ? ctxFm.latencyTelemetry.byNode : [])]
+        .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0];
+      if (isEn) {
+        items.push(`<li><strong>Transactional Latency Degradation (JDBC/API SLA Breach):</strong> Recorded <strong>p95 = ${recLatP95.toLocaleString()} ms</strong>, <strong>p99 = ${recLatP99.toLocaleString()} ms</strong> and <strong>Max = ${recLatMax.toLocaleString()} ms</strong>${recWorstOp ? ` on <code>${escapeHtml(recWorstOp.operation || '')}</code>` : ''}${recWorstNode ? ` (node <code>${escapeHtml(recWorstNode.nodeName || '')}</code>)` : ''}. Audit JDBC connection pool sizing, Oracle indexes/execution plans, and Tomcat worker threads.</li>`);
+      } else {
+        items.push(`<li><strong>Degradación de Latencia Transaccional JDBC/API (Incumplimiento SLA):</strong> Se registró <strong>p95 = ${recLatP95.toLocaleString()} ms</strong>, <strong>p99 = ${recLatP99.toLocaleString()} ms</strong> y <strong>Máx = ${recLatMax.toLocaleString()} ms</strong>${recWorstOp ? ` en <code>${escapeHtml(recWorstOp.operation || '')}</code>` : ''}${recWorstNode ? ` (nodo <code>${escapeHtml(recWorstNode.nodeName || '')}</code>)` : ''}. Se recomienda auditar pool JDBC, índices/planes de ejecución en Oracle e hilos Tomcat para reducir los picos por debajo de 1,000 ms (p95).</li>`);
+      }
+    }
     const unp5205003 = ctxFm?.channelTelemetry?.unprefixed5205003 || null;
     const unpUsersCnt = Number(unp5205003?.uniqueUsers || 0);
     const unpFailCnt = Number(unp5205003?.totalFailures || 0);
@@ -8798,6 +8972,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
               'X-Total-Chunks': String(totalChunks),
               'X-File-Name': fileName,
               'X-Client-Name': encClientName,
+              'X-Client-Platform': encodeURIComponent(getActiveClientProfile()?.platform || ''),
               'X-Append-Mode': appendMode ? 'true' : 'false',
               'X-Server-Tag': encServerTag,
               'X-Upload-Id': uploadId,
@@ -8948,8 +9123,9 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     const cId = clientId || state.activeClientId || 'general';
     const currentClient = getActiveClientProfile();
     const clientQuery = (currentClient && currentClient.name) ? currentClient.name : cId;
+    const platQuery = encodeURIComponent(currentClient?.platform || '');
     try {
-      const statsRes = await fetch(`/api/stats?client=${encodeURIComponent(clientQuery)}`);
+      const statsRes = await fetch(`/api/stats?client=${encodeURIComponent(clientQuery)}&platform=${platQuery}`);
       if (!statsRes.ok) return false;
       const statsData = await statsRes.json();
       if (statsData.status === 'ready' && statsData.totalLogs > 0) {
@@ -9017,8 +9193,9 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     const cId = clientId || state.activeClientId || 'general';
     const currentClient = getActiveClientProfile();
     const clientQuery = (currentClient && currentClient.name) ? currentClient.name : cId;
+    const platQuery = encodeURIComponent(currentClient?.platform || '');
     try {
-      const statsRes = await fetch(`/api/stats?client=${encodeURIComponent(clientQuery)}`);
+      const statsRes = await fetch(`/api/stats?client=${encodeURIComponent(clientQuery)}&platform=${platQuery}`);
       if (!statsRes.ok) return false;
       const statsData = await statsRes.json();
       if (statsData.status === 'ready' && statsData.totalLogs > 0) {
@@ -10288,7 +10465,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     }
   }
 
-  function buildOperationalTelemetryReportSectionHtml(fm) {
+  function buildOperationalTelemetryReportSectionHtml(fm, secPrefix = '9B.') {
     if (!fm || (!fm.latencyTelemetry && !fm.adminAudit && !fm.channelTelemetry && !fm.securityAnomalies)) {
       return '';
     }
@@ -10396,7 +10573,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     return `
       <div id="rpt-sec-telemetry" class="rpt-s-tec" style="margin-top:20px; margin-bottom:24px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0284c7; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
-          9B. Telemetría Operativa Avance Enterprise (SLA Latencia p95/p99, Auditoría 8444/8443, Canales &amp; Anomalías SOC)
+          ${escapeHtml(secPrefix)} Telemetría Operativa Avance Enterprise (SLA Latencia p95/p99, Auditoría 8444/8443, Canales &amp; Anomalías SOC)
         </h3>
 
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; margin-bottom:14px; page-break-inside:avoid;">
@@ -10780,10 +10957,10 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         } else if (window.storageEngine && typeof window.storageEngine.clearSession === 'function') {
           await window.storageEngine.clearSession().catch(() => {});
         }
-        await fetch('/api/clear-session?client=' + encodeURIComponent(clientQuery), {
+        await fetch(`/api/clear-session?client=${encodeURIComponent(clientQuery)}&platform=${encodeURIComponent(activeProfile?.platform || '')}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ client: clientQuery })
+          body: JSON.stringify({ client: clientQuery, platform: activeProfile?.platform || '' })
         }).catch(() => {});
       } catch(e) {}
       showAnalysisStatus(false, '🧹 Sesión y Base SQLite Limpias', `Se purgó la sesión de logs de ${clientQuery || 'la sesión activa'} (servidor + navegador). Manuales Entrust y configuración intactos. Listo para cargar nuevos archivos.`);

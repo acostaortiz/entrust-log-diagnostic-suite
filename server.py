@@ -47,7 +47,7 @@ os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 SERVER_CODE_VERSION = 'v3.19.0'
-STATS_SCHEMA_VERSION = 'v3.19.0-b636'
+STATS_SCHEMA_VERSION = 'v3.19.0-b637'
 STATS_MIGRATION_LOCK = threading.Lock()
 INDEXING_LOCK = threading.Lock()
 UPLOAD_JOBS_LOCK = threading.Lock()
@@ -97,23 +97,40 @@ pcap_upload_state = {
     'error': None
 }
 
+def _combine_client_platform(client_name_or_id, platform=''):
+    base = str(client_name_or_id or '').strip()
+    plat = str(platform or '').strip()
+    if plat and re.search(r'idaas|cloud', plat, re.I) and not re.search(r'idaas|cloud', base, re.I):
+        return f"{base} idaas" if base else "idaas_cloud"
+    return base
+
 def get_client_slug(client_name_or_id):
     if not client_name_or_id:
         return 'general'
     slug = re.sub(r'[^a-zA-Z0-9_]', '_', str(client_name_or_id).lower().strip())
     slug = re.sub(r'_+', '_', slug).strip('_')
-    # Common mappings
-    if 'mercantil' in slug:
-        return 'mercantil'
-    if 'banesco' in slug:
-        return 'banesco'
-    if 'bancamiga' in slug:
-        return 'bancamiga'
+    is_cloud = ('idaas' in slug) or ('cloud' in slug)
+    # Common mappings (distinguish Cloud/IDaaS from OnPremise for same bank)
+    for bank_key in ('mercantil', 'banesco', 'bancamiga'):
+        if bank_key in slug:
+            return f"{bank_key}_idaas" if is_cloud else bank_key
     if 'provincial' in slug or 'bbva' in slug:
-        return 'provincial'
-    if 'idaas' in slug:
+        return 'provincial_idaas' if is_cloud else 'provincial'
+    if is_cloud:
         return 'idaas_cloud'
     return slug or 'general'
+
+def _load_active_session_map():
+    sess_file = os.path.join(DATA_DIR, 'active_session.json')
+    if os.path.exists(sess_file):
+        try:
+            with open(sess_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+    return {}
 
 def save_active_session(db_path, client_name='General'):
     global ACTIVE_DB_PATH
@@ -121,10 +138,32 @@ def save_active_session(db_path, client_name='General'):
         ACTIVE_DB_PATH = db_path
         try:
             sess_file = os.path.join(DATA_DIR, 'active_session.json')
+            sess = _load_active_session_map()
+            client_dbs = dict(sess.get('clientDbs') or {})
+            slug = get_client_slug(client_name)
+            client_dbs[slug] = db_path
+            sess.update({
+                'activeDbPath': db_path,
+                'clientName': client_name,
+                'clientSlug': slug,
+                'clientDbs': client_dbs,
+                'updatedAt': time.time(),
+            })
             with open(sess_file, 'w', encoding='utf-8') as f:
-                json.dump({'activeDbPath': db_path, 'clientName': client_name, 'updatedAt': time.time()}, f)
+                json.dump(sess, f)
         except Exception:
             pass
+
+def _list_client_db_files(client_slug):
+    found = []
+    if not client_slug or not os.path.isdir(DATA_DIR):
+        return found
+    audit_name = f"{client_slug}_audit.db"
+    run_prefix = f"{client_slug}_run_"
+    for fname in os.listdir(DATA_DIR):
+        if fname == audit_name or (fname.startswith(run_prefix) and fname.endswith('.db')):
+            found.append(os.path.join(DATA_DIR, fname))
+    return found
 
 # ==========================================================================
 # INDEXADOR FULL-TEXT DE MANUALES OFICIALES ENTRUST (WEBHELP & KB HTML)
@@ -955,26 +994,26 @@ def clear_active_session(client_param=None, purge_db=True):
     candidate_paths = []
     norm_client = str(client_param).strip() if client_param is not None else ''
     has_specific_client = bool(norm_client and norm_client.lower() not in ('all', 'none', ''))
-    target_slug_name = f"{get_client_slug(norm_client)}_audit.db" if has_specific_client else None
+    target_slug = get_client_slug(norm_client) if has_specific_client else None
+    target_slug_name = f"{target_slug}_audit.db" if target_slug else None
 
     if has_specific_client:
         candidate_paths.append(os.path.join(DATA_DIR, target_slug_name))
+        candidate_paths.extend(_list_client_db_files(target_slug))
 
     sess_file = os.path.join(DATA_DIR, 'active_session.json')
-    saved_db = None
-    if os.path.exists(sess_file):
-        try:
-            with open(sess_file, 'r', encoding='utf-8') as f:
-                sess = json.load(f) or {}
-                saved_db = sess.get('activeDbPath')
-        except Exception:
-            saved_db = None
+    sess = _load_active_session_map()
+    saved_db = sess.get('activeDbPath')
+    client_dbs = dict(sess.get('clientDbs') or {})
 
     if not has_specific_client:
         if ACTIVE_DB_PATH:
             candidate_paths.append(ACTIVE_DB_PATH)
         if saved_db:
             candidate_paths.append(saved_db)
+        for p in client_dbs.values():
+            if p:
+                candidate_paths.append(p)
         ACTIVE_DB_PATH = None
         if os.path.exists(sess_file):
             try:
@@ -982,16 +1021,29 @@ def clear_active_session(client_param=None, purge_db=True):
             except Exception:
                 pass
     else:
-        if ACTIVE_DB_PATH and os.path.basename(ACTIVE_DB_PATH) == target_slug_name:
+        mapped_db = client_dbs.pop(target_slug, None)
+        if mapped_db:
+            candidate_paths.append(mapped_db)
+        is_target_path = lambda p: bool(p) and (
+            os.path.basename(p) == target_slug_name
+            or os.path.basename(p).startswith(f"{target_slug}_run_")
+        )
+        if is_target_path(ACTIVE_DB_PATH):
             candidate_paths.append(ACTIVE_DB_PATH)
             ACTIVE_DB_PATH = None
-        if saved_db and os.path.basename(saved_db) == target_slug_name:
+        if is_target_path(saved_db):
             candidate_paths.append(saved_db)
-            if os.path.exists(sess_file):
-                try:
+            sess['activeDbPath'] = ''
+        sess['clientDbs'] = client_dbs
+        if os.path.exists(sess_file):
+            try:
+                if not client_dbs and not sess.get('activeDbPath'):
                     os.remove(sess_file)
-                except Exception:
-                    pass
+                else:
+                    with open(sess_file, 'w', encoding='utf-8') as f:
+                        json.dump(sess, f)
+            except Exception:
+                pass
 
     seen_norm = set()
     unique_paths = []
@@ -1022,26 +1074,34 @@ def resolve_client_db(client_param=None):
     global ACTIVE_DB_PATH
 
     if client_param and str(client_param).strip().lower() not in ('all', 'general', 'none', ''):
-        cand_db = os.path.join(DATA_DIR, f"{get_client_slug(client_param)}_audit.db")
+        slug = get_client_slug(client_param)
+        sess = _load_active_session_map()
+        mapped_db = (sess.get('clientDbs') or {}).get(slug)
+        if mapped_db and os.path.exists(mapped_db):
+            return mapped_db
+        run_dbs = sorted(
+            [p for p in _list_client_db_files(slug) if os.path.basename(p).startswith(f"{slug}_run_")],
+            key=lambda p: os.path.getmtime(p),
+            reverse=True,
+        )
+        if run_dbs:
+            return run_dbs[0]
+        cand_db = os.path.join(DATA_DIR, f"{slug}_audit.db")
         if os.path.exists(cand_db):
             return cand_db
+        # Aislamiento estricto: nunca filtrar la DB de otro cliente/plataforma (ej. OnPrem -> Cloud)
+        return None
 
     # 1. Check ACTIVE_DB_PATH if set explicitly in current session
     if ACTIVE_DB_PATH and os.path.exists(ACTIVE_DB_PATH):
         return ACTIVE_DB_PATH
 
     # 2. Check persisted active_session.json ONLY if explicitly activated
-    sess_file = os.path.join(DATA_DIR, 'active_session.json')
-    if os.path.exists(sess_file):
-        try:
-            with open(sess_file, 'r', encoding='utf-8') as f:
-                sess = json.load(f)
-                saved_db = sess.get('activeDbPath')
-                if saved_db and os.path.exists(saved_db):
-                    ACTIVE_DB_PATH = saved_db
-                    return saved_db
-        except Exception:
-            pass
+    sess = _load_active_session_map()
+    saved_db = sess.get('activeDbPath')
+    if saved_db and os.path.exists(saved_db):
+        ACTIVE_DB_PATH = saved_db
+        return saved_db
 
     return None
 
@@ -1211,6 +1271,11 @@ def is_valid_user_candidate(cand):
     if any(c_low.startswith(p) for p in ('com.', 'org.', 'java.', 'javax.', 'net.', 'sun.', 'entrust.', 'ora-', 'aud', 'bulkidentityguard', 'http:', 'https:')):
         return False
     if re.match(r'^520\d{4}$', c) or re.match(r'^\d{4}-\d{2}-\d{2}', c) or re.match(r'^(?:\d{1,3}\.){3}\d{1,3}$', c):
+        return False
+    # Anti-falsos usuarios: excluir identificadores SQL esquema.tabla.columna y tokens Oracle bmentrust_*
+    if '@' not in c and '/' not in c and re.match(r'^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$', c):
+        return False
+    if '@' not in c and (c_low.startswith('bmentrust_') or re.search(r'\.(?:user_id|userid|alias|aliases|tokens|cards|users|groups|grids|passwords|sessions|audit|pk|fk)$', c_low)):
         return False
     if any(k in c_low for k in ('exception', 'repository', 'transactionqueue', 'blobaccess', 'authenticator', 'manager', 'handler', 'service', 'controller', 'factory', 'provider')):
         return False
@@ -2834,9 +2899,17 @@ class _LatencyTracker:
 def index_file_in_background(file_path, client_name='Entrust Client', append_mode=False, server_tag='', display_name=None, delete_source_after=False, job_id=None):
     global upload_state, ACTIVE_DB_PATH
     client_slug = get_client_slug(client_name)
-    db_name = f"{client_slug}_audit.db"
-    target_db = os.path.join(DATA_DIR, db_name)
     actual_display_name = os.path.basename(display_name) if display_name else os.path.basename(file_path)
+    if append_mode:
+        existing_db = resolve_client_db(client_name)
+        if existing_db and os.path.basename(existing_db).startswith(f"{client_slug}_") and os.path.exists(existing_db):
+            target_db = existing_db
+        else:
+            target_db = os.path.join(DATA_DIR, f"{client_slug}_audit.db")
+    else:
+        run_stamp = time.strftime('%Y%m%d_%H%M%S')
+        run_rand = hashlib.sha256(f"{time.time_ns()}:{os.getpid()}:{actual_display_name}".encode('utf-8')).hexdigest()[:4]
+        target_db = os.path.join(DATA_DIR, f"{client_slug}_run_{run_stamp}_{run_rand}.db")
 
     _update_upload_job(
         job_id,
@@ -2857,6 +2930,9 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
     try:
         with INDEXING_LOCK:
             if not append_mode:
+                for old_db in _list_client_db_files(client_slug):
+                    if os.path.abspath(old_db) != os.path.abspath(target_db):
+                        purge_db_files(old_db)
                 purge_db_files(target_db)
 
             init_db(target_db)
@@ -3323,7 +3399,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 }
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
             conn.commit()
             conn.close()
             conn = None
@@ -3350,7 +3426,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 try:
                     cur = conn.cursor()
                     cur.execute('DELETE FROM logs WHERE line_num >= ?', (file_start_line,))
-                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
+                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
                     conn.commit()
                 except Exception as rb_err:
                     print(f"Error en rollback parcial de {actual_display_name}: {rb_err}")
@@ -4158,6 +4234,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         elif path == '/api/clear-session':
             post_query = urllib.parse.parse_qs(parsed_url.query)
             client_param = post_query.get('client', [None])[0]
+            platform_param = post_query.get('platform', [''])[0]
             try:
                 content_length = int(self.headers.get('Content-Length', 0) or 0)
             except Exception:
@@ -4167,10 +4244,14 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     raw_body = self.rfile.read(content_length).decode('utf-8', errors='ignore')
                     if raw_body.strip():
                         body_json = json.loads(raw_body)
-                        if isinstance(body_json, dict) and body_json.get('client'):
-                            client_param = client_param or str(body_json.get('client')).strip()
+                        if isinstance(body_json, dict):
+                            if body_json.get('client'):
+                                client_param = client_param or str(body_json.get('client')).strip()
+                            if body_json.get('platform'):
+                                platform_param = platform_param or str(body_json.get('platform')).strip()
                 except Exception:
                     pass
+            client_param = _combine_client_platform(client_param, platform_param) if client_param else client_param
             res = clear_active_session(client_param=client_param, purge_db=True)
             self._audit_action('SESSION_CLEARED', status='OK', details={'client': client_param})
             self.send_json({
@@ -4202,7 +4283,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         elif path == '/api/stats':
             self.handle_api_stats(query)
         elif path == '/api/clear-session':
-            client_param = query.get('client', [None])[0]
+            client_param = _combine_client_platform(query.get('client', [None])[0], query.get('platform', [''])[0])
             res = clear_active_session(client_param=client_param, purge_db=True)
             self._audit_action('SESSION_CLEARED', status='OK', details={'client': client_param})
             self.send_json({
@@ -5182,7 +5263,9 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             chunk_index = int(self.headers.get('X-Chunk-Index', 0))
             total_chunks = max(1, int(self.headers.get('X-Total-Chunks', 1)))
             file_name = urllib.parse.unquote(self.headers.get('X-File-Name', 'uploaded_log.csv'))
-            client_name = urllib.parse.unquote(self.headers.get('X-Client-Name', 'Entrust Client'))
+            client_raw = urllib.parse.unquote(self.headers.get('X-Client-Name', 'Entrust Client'))
+            client_plat = urllib.parse.unquote(self.headers.get('X-Client-Platform', '')).strip()
+            client_name = _combine_client_platform(client_raw, client_plat)
 
             safe_file_name = re.sub(r'[^a-zA-Z0-9_\.-]', '_', os.path.basename(file_name)) or 'uploaded_log.log'
             if safe_file_name.lower().endswith(self.BLOCKED_EXTENSIONS):
@@ -5422,7 +5505,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
 
     def handle_api_stats(self, query):
-        client_param = query.get('client', [None])[0]
+        client_param = _combine_client_platform(query.get('client', [None])[0], query.get('platform', [''])[0])
         db = resolve_client_db(client_param)
         
         if not db or not os.path.exists(db):
@@ -5477,7 +5560,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                                 cur.execute(
                                     "DELETE FROM server_stats WHERE key IN "
-                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')"
+                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')"
                                 )
                                 conn.commit()
                             else:
@@ -5701,7 +5784,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             client_display = stats_cached.get('client') or client_param or 'Entrust Client'
             stats_obj = recompute_sqlite_stats_obj(cur, db, client_display, remaining)
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
             conn.commit()
             conn.close()
 
@@ -5783,7 +5866,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json({'error': str(e)}, status=500)
 
     def handle_api_logs(self, query):
-        client_param = query.get('client', [None])[0]
+        client_param = _combine_client_platform(query.get('client', [None])[0], query.get('platform', [''])[0])
         db = resolve_client_db(client_param)
 
         if not db or not os.path.exists(db):
@@ -6364,7 +6447,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'INSERT OR REPLACE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
                     (acct_key, ch_name, segment, m_type, notes),
                 )
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
             conn.commit()
             cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
             rows = [
@@ -6377,7 +6460,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json({'error': str(e), 'status': 'error'}, status=500)
 
     def handle_forensic_matrix(self, query):
-        client_param = query.get('client', [None])[0]
+        client_param = _combine_client_platform(query.get('client', [None])[0], query.get('platform', [''])[0])
         refresh = query.get('refresh', ['0'])[0] == '1'
         status_code, payload = self._compute_forensic_matrix_payload(client_param=client_param, refresh=refresh)
         self.send_json(payload, status=status_code)
@@ -6411,7 +6494,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             if not refresh:
-                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v12'")
+                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v13'")
                 cached_row = cur.fetchone()
                 if cached_row and cached_row[0]:
                     cached_payload = json.loads(cached_row[0])
@@ -7277,7 +7360,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
 
             try:
-                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v12', json.dumps(result_payload, ensure_ascii=False)))
+                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v13', json.dumps(result_payload, ensure_ascii=False)))
                 conn.commit()
             except Exception:
                 pass
@@ -7787,7 +7870,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
         try:
             candidates = []
             for entry in os.scandir(DATA_DIR):
-                if entry.is_file() and entry.name.endswith('_audit.db') and entry.stat().st_size > 0:
+                if entry.is_file() and (entry.name.endswith('_audit.db') or ('_run_' in entry.name and entry.name.endswith('.db'))) and entry.stat().st_size > 0:
                     candidates.append((entry.stat().st_mtime, entry.path))
             if candidates:
                 candidates.sort(reverse=True)
@@ -7820,13 +7903,14 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return
 
             stats_obj = self._load_stats_json_from_db(db)
-            eff_client_for_fm = client_param or stats_obj.get('client') or os.path.basename(db).replace('_audit.db', '')
+            db_base_slug = re.sub(r'(?:_audit|_run_\d+_\d+_[a-zA-Z0-9]+)\.db$', '', os.path.basename(db))
+            eff_client_for_fm = client_param or stats_obj.get('client') or db_base_slug
             status_code, fm = self._compute_forensic_matrix_payload(client_param=eff_client_for_fm, refresh=False)
             if status_code != 200 or not isinstance(fm, dict) or fm.get('status') == 'empty':
                 self.send_json({'error': 'No hay datos forenses disponibles para empaquetar.'}, status=400)
                 return
 
-            eff_client = client_param or stats_obj.get('client') or os.path.basename(db).replace('_audit.db', '')
+            eff_client = client_param or stats_obj.get('client') or db_base_slug
             slug = get_client_slug(eff_client)
             date_tag = time.strftime('%Y-%m-%d')
 
@@ -7944,12 +8028,39 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
             bytes_json = json.dumps(summary_json, ensure_ascii=False, indent=2).encode('utf-8')
 
+            # 6. CSV Censo Completo 100% (adjunto para equipos técnicos)
+            buf_census = io.StringIO()
+            w_census = csv.writer(buf_census)
+            w_census.writerow(['Usuario', 'Total_Eventos', 'Exitos', 'Errores', 'Estado', 'Patron', 'IPs_Origen', 'Primera_Vista', 'Ultima_Vista', 'Codigos'])
+            for u in (fm.get('usersList') or []):
+                u_status = 'BLOQUEADO' if u.get('isLocked') else ('RECUPERADO' if u.get('hadHistoricalLock') else ('CON_ERRORES' if int(u.get('errors') or 0) > 0 else 'OK'))
+                ips_c = ', '.join(u.get('ips') or []) if isinstance(u.get('ips'), list) else str(u.get('ips') or '')
+                codes_c_raw = u.get('codes') or {}
+                if isinstance(codes_c_raw, dict):
+                    codes_c = '; '.join(f"{k}:{(v.get('total', 0) if isinstance(v, dict) else v)}" for k, v in codes_c_raw.items())
+                else:
+                    codes_c = str(codes_c_raw)
+                w_census.writerow([
+                    self._mask_if_needed(u.get('user', ''), mask_pii, is_user=True),
+                    int(u.get('total') or 0),
+                    int(u.get('success') or 0),
+                    int(u.get('errors') or 0),
+                    u_status,
+                    str(u.get('patternCategory') or ''),
+                    ips_c,
+                    u.get('firstSeen', ''),
+                    u.get('lastSeen', ''),
+                    codes_c,
+                ])
+            bytes_census = ('\ufeff' + buf_census.getvalue()).encode('utf-8')
+
             files_map = [
                 (f'01_Informe_Ejecutivo_{slug}_{date_tag}.html', bytes_html),
                 (f'02_Cuentas_Bloqueadas_{slug}_{date_tag}.csv', bytes_locked),
                 (f'03_Usuarios_Sin_Prefijo_5205003_{slug}_{date_tag}.csv', bytes_unpref),
                 (f'04_Top_StackTraces_Tomcat_{slug}_{date_tag}.csv', bytes_stack),
                 ('05_Resumen_Ejecutivo_Metricas.json', bytes_json),
+                (f'06_Censo_Completo_100pct_{slug}_{date_tag}.csv', bytes_census),
             ]
 
             manifest_lines = [

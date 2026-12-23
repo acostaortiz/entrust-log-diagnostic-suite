@@ -66,7 +66,7 @@ const ENTRUST_EXACT_CATALOG = {
     remediation: '1. Confirmar si la cuenta registra un bloqueo previo (AUD6002) inmediato antes del evento 5203017.\n2. Ajustar el canal integrador para detener desafíos MFA secundarios cuando la cuenta retorne estado bloqueado y verificar métodos habilitados en la política del grupo.'
   },
   '5203019': { title: 'La Contraseña Ha Expirado', category: 'Políticas de Seguridad', severity: 'WARN', meaning: 'La contraseña del usuario superó el tiempo máximo de vigencia permitido por la política.', rootCause: 'Expiración natural de vigencia de contraseña según la directiva bancaria.', remediation: 'Solicitar al usuario la renovación de su contraseña mediante el portal de autoservicio.' },
-  '5203020': { title: 'La Contraseña Debe Ser Cambiada en el Primer Inicio', category: 'Políticas de Seguridad', severity: 'INFO', meaning: 'El usuario debe cambiar su contraseña temporal por una definitiva.', rootCause: 'Nueva cuenta o contraseña restablecida por un administrador.', remediation: 'Guiar al usuario a través del flujo de cambio de clave inicial.' },
+  '5203020': { title: 'Contraseña de Un Solo Uso (OTP) Expirada', category: 'Autenticación OTP / Políticas de Seguridad', severity: 'ERROR', meaning: 'La contraseña de un solo uso (OTP) presentada ha superado su tiempo máximo de vigencia (The one-time password has expired).', rootCause: 'Demora del usuario al ingresar el código OTP recibido (SMS/correo/token), expiración del TTL configurado en la política OTP o desfase de reloj (NTP).', remediation: '1. Solicitar la generación de un nuevo código OTP e ingresarlo dentro de la ventana de validez.\n2. Verificar la sincronización NTP entre nodos IdentityGuard y validar el TTL de OTP en la consola administrativa.' },
   '5203112': {
     title: 'Contraseña Expirada o Cambio Obligatorio Requerido',
     category: 'Políticas de Contraseñas',
@@ -1292,18 +1292,18 @@ class KnowledgeBase {
       },
       {
         id: 'KB-ENTRUST-5203020',
-        title: 'Entrust IdentityGuard [5203020]: La Contraseña Debe Ser Cambiada en el Primer Inicio',
-        category: 'Políticas de Seguridad',
-        severity: 'INFO',
+        title: 'Entrust IdentityGuard [5203020]: Contraseña de Un Solo Uso (OTP) Expirada',
+        category: 'Autenticación OTP / Políticas de Seguridad',
+        severity: 'ERROR',
         pattern: /(5203020)/i,
-        attribution: '🔑 Políticas de Seguridad / Cambio Inicial',
-        meaning: 'El usuario debe cambiar su contraseña temporal por una definitiva.',
-        rootCause: 'Nueva cuenta o contraseña restablecida por un administrador.',
-        remediation: 'Guiar al usuario a través del flujo de cambio de clave inicial.',
-        riskLevel: 'Bajo (Cambio de Clave Inicial Requerido)',
+        attribution: '🔑 Autenticación OTP / Expiración de Código',
+        meaning: 'La contraseña de un solo uso (OTP) presentada ha superado su tiempo máximo de vigencia (The one-time password has expired).',
+        rootCause: 'Demora del usuario al ingresar el código OTP recibido (SMS/correo/token), expiración del TTL configurado en la política OTP o desfase de reloj (NTP).',
+        remediation: '1. Solicitar la generación de un nuevo código OTP e ingresarlo dentro de la ventana de validez.\n2. Verificar la sincronización NTP entre nodos IdentityGuard y validar el TTL de OTP en la consola administrativa.',
+        riskLevel: 'Medio (OTP Expirado)',
         manualVersion: 'vEntrust',
         sectionId: 'sec-5203020',
-        sectionTitle: 'Código [5203020]: Password Must Be Changed on First Login'
+        sectionTitle: 'Código [5203020]: The One-Time Password Has Expired'
       },
       {
         id: 'KB-ENTRUST-5203019',
