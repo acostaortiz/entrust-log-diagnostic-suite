@@ -262,6 +262,8 @@ document.addEventListener('DOMContentLoaded', () => {
     try { initRemediationModule(); } catch (e) { console.error('Error al inicializar Remediación:', e); }
     try { initCertAuditorModule(); } catch (e) { console.error('Error al inicializar Certificados:', e); }
     try { initSyslogCollectorModule(); } catch (e) { console.error('Error al inicializar Syslog:', e); }
+    try { initUploadModeToggle(); } catch (e) { console.error('Error al inicializar modo de carga:', e); }
+    try { updateActiveEnvModeBadge(); } catch (e) { console.error('Error al inicializar badge de entorno:', e); }
   }, 60);
   function fmtCount(n, singular, plural) {
     const num = Number(n || 0);
@@ -315,11 +317,75 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasCloud = cloudCount > 0 || cloudFilesCount > 0 || hasCloudLogLine
       || (onPremCount === 0 && onPremFilesCount === 0 && !hasOnPremTelemetry && /idaas/i.test(String(gsm?.detectedPlatform || '')));
     const hasOnPrem = onPremCount > 0 || onPremFilesCount > 0 || hasOnPremLogLine || hasOnPremTelemetry;
+    const isEmpty = files.length === 0 && logs.length === 0 && !(Number(gsm?.totalLogs || 0) > 0) && !(Number(fm?.totalEvents || 0) > 0);
 
     const mode = (hasCloud && hasOnPrem) ? 'HIBRIDO' : (hasCloud ? 'SOLO_CLOUD' : 'SOLO_ONPREM');
-    return { mode, hasCloud, hasOnPrem, isIdaasMigration, cloudCount, onPremCount, cloudFilesCount, onPremFilesCount };
+    return { mode, isEmpty, hasCloud, hasOnPrem, isIdaasMigration, cloudCount, onPremCount, cloudFilesCount, onPremFilesCount };
   }
   window.classifyAuditEnvironmentModeGlobal = classifyAuditEnvironmentMode;
+
+  function getDominantSourceHost() {
+    const files = state.loadedFiles || [];
+    const skipRe = /^(?:servidor\s*\d+(?:\s*\(primario\))?|idaas\s+cloud\s*\(pipeline\)|identityguard\s+onpremise\s*\(sync\)|unknown|local|system|general|n\/a)$/i;
+    const hostWeights = {};
+    files.forEach(f => {
+      const rawTag = String(f.serverTag || f.nodeName || '').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, '').trim();
+      if (!rawTag || skipRe.test(rawTag)) return;
+      const fqdnMatch = rawTag.match(/\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?){2,})\b/i);
+      const label = fqdnMatch ? fqdnMatch[1] : rawTag;
+      if (skipRe.test(label)) return;
+      hostWeights[label] = (hostWeights[label] || 0) + Math.max(1, Number(f.count || f.sampleCount || 1));
+    });
+    const ranked = Object.entries(hostWeights).sort((a, b) => b[1] - a[1]);
+    return ranked.length > 0 ? ranked[0][0] : '';
+  }
+  window.getDominantSourceHostGlobal = getDominantSourceHost;
+
+  function updateActiveEnvModeBadge() {
+    const badge = document.getElementById('active-env-mode-badge');
+    if (!badge) return;
+    const info = classifyAuditEnvironmentMode();
+    const domHost = getDominantSourceHost();
+    badge.classList.remove('env-mode-onprem', 'env-mode-cloud', 'env-mode-hybrid', 'env-mode-empty');
+    if (info.isEmpty) {
+      badge.classList.add('env-mode-empty');
+      badge.textContent = 'Sin Datos';
+      badge.title = 'Sin archivos cargados en la sesión activa';
+    } else if (info.mode === 'HIBRIDO') {
+      badge.classList.add('env-mode-hybrid');
+      badge.textContent = 'Híbrido';
+      badge.title = `Sesión Híbrida: On-Premise (${info.onPremCount.toLocaleString()} evt) + IDaaS Cloud (${info.cloudCount.toLocaleString()} evt)${domHost ? ' • Host principal: ' + domHost : ''}`;
+    } else if (info.mode === 'SOLO_CLOUD') {
+      badge.classList.add('env-mode-cloud');
+      badge.textContent = 'IDaaS Cloud';
+      badge.title = info.isIdaasMigration ? 'Entrust IDaaS Cloud (Log de Migración / Importación)' : 'Entrust IDaaS Cloud';
+    } else {
+      badge.classList.add('env-mode-onprem');
+      badge.textContent = 'On-Premise';
+      badge.title = domHost ? `IdentityGuard On-Premise • Host dominante: ${domHost}` : 'Entrust IdentityGuard On-Premise';
+    }
+  }
+  window.updateActiveEnvModeBadgeGlobal = updateActiveEnvModeBadge;
+
+  function setUploadMode(mode) {
+    const isAcc = mode === 'accumulate';
+    const chk = document.getElementById('chk-accumulate-mode');
+    if (chk) chk.checked = isAcc;
+    const btnRep = document.getElementById('btn-upload-mode-replace');
+    const btnAcc = document.getElementById('btn-upload-mode-accumulate');
+    if (btnRep) btnRep.classList.toggle('active', !isAcc);
+    if (btnAcc) btnAcc.classList.toggle('active', isAcc);
+  }
+  window.setUploadModeGlobal = setUploadMode;
+
+  function initUploadModeToggle() {
+    const btnRep = document.getElementById('btn-upload-mode-replace');
+    const btnAcc = document.getElementById('btn-upload-mode-accumulate');
+    if (btnRep) btnRep.addEventListener('click', () => setUploadMode('replace'));
+    if (btnAcc) btnAcc.addEventListener('click', () => setUploadMode('accumulate'));
+    const chk = document.getElementById('chk-accumulate-mode');
+    setUploadMode(chk && chk.checked ? 'accumulate' : 'replace');
+  }
 
   function isActualCloudSample() {
     return classifyAuditEnvironmentMode().mode === 'SOLO_CLOUD';
@@ -333,7 +399,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Saneamiento automático de sesiones OnPremise para erradicar cualquier residuo de códigos IDaaS en caché
   function sanitizeOnPremiseSessionData() {
-    if (isActualCloudSample()) return;
+    const envModeNow = classifyAuditEnvironmentMode().mode;
+    if (envModeNow === 'SOLO_CLOUD' || envModeNow === 'HIBRIDO') return;
 
     let remappedErrors = 0;
     if (Array.isArray(state.logs)) {
@@ -831,6 +898,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateNodeComparisonUI();
     updateMetricsAndCharts();
     renderTraceWaterfall();
+    updateActiveEnvModeBadge();
 
     persistClientProfiles(state.clientProfiles);
     populateClientSessionSelectors();
@@ -1814,11 +1882,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 637,
+    build: 638,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-23 11:00',
+    buildDate: '2026-12-23 11:30',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -3315,9 +3383,33 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnGen) {
       btnGen.addEventListener('click', (e) => {
         e.preventDefault();
+        const envInfo = classifyAuditEnvironmentMode();
+        const hybModal = document.getElementById('hybrid-warning-modal');
+        if (envInfo.mode === 'HIBRIDO' && hybModal) {
+          const sumEl = document.getElementById('hybrid-warning-summary');
+          if (sumEl) {
+            sumEl.innerHTML =
+              `<div><strong>IdentityGuard On-Premise (Bloque A):</strong> ${fmtCount(envInfo.onPremFilesCount, 'archivo clasificado', 'archivos clasificados')} • ${envInfo.onPremCount.toLocaleString()} códigos/eventos</div>` +
+              `<div><strong>Entrust IDaaS Cloud (Bloque B):</strong> ${fmtCount(envInfo.cloudFilesCount, 'archivo clasificado', 'archivos clasificados')} • ${envInfo.cloudCount.toLocaleString()} códigos/eventos</div>`;
+          }
+          hybModal.classList.add('active');
+          return;
+        }
         generateExecutiveReport();
       });
     }
+
+    document.getElementById('btn-hybrid-confirm-continue')?.addEventListener('click', () => {
+      document.getElementById('hybrid-warning-modal')?.classList.remove('active');
+      generateExecutiveReport();
+    });
+    document.getElementById('btn-hybrid-goto-analyzer')?.addEventListener('click', () => {
+      document.getElementById('hybrid-warning-modal')?.classList.remove('active');
+      if (typeof window.switchTabGlobal === 'function') window.switchTabGlobal('analyzer');
+    });
+    document.getElementById('btn-hybrid-confirm-cancel')?.addEventListener('click', () => {
+      document.getElementById('hybrid-warning-modal')?.classList.remove('active');
+    });
 
     if (btnClose) {
       btnClose.addEventListener('click', () => {
@@ -9102,6 +9194,8 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       topCodes: statsData.topCodes || (statsData.eventTypes || []).map(t => ({ code: t.code, count: t.count })),
       eventTypes: statsData.eventTypes || [],
       timelineBuckets: statsData.timelineBuckets || [],
+      timelineFineBuckets: statsData.timelineFineBuckets || [],
+      environmentMode: statsData.environmentMode || '',
       detectedPlatform: statsData.detectedPlatform || 'Entrust IdentityGuard OnPremise'
     };
     state.loadedFiles = (Array.isArray(statsData.loadedFiles) && statsData.loadedFiles.length > 0)
@@ -9160,6 +9254,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         renderLoadedFilesDrawer();
         renderUserAndIpAnalytics();
         updateOverviewWidgets();
+        updateActiveEnvModeBadge();
         if (typeof window.updateTimeSliderBounds === 'function') window.updateTimeSliderBounds();
         showAnalysisStatus(false, `🗄️ SQLite Conectado (${currentClient.name}): ${statsData.totalLogs.toLocaleString()} registros 100% paginables`, `Base de Datos: ${statsData.activeDb || 'SQLite'}`);
         return true;
@@ -9175,6 +9270,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
           renderLoadedFilesDrawer();
           renderLogTable();
           updateMetricsAndCharts();
+          updateActiveEnvModeBadge();
           const tbReset = document.getElementById('trend-time-range-badge');
           if (tbReset) tbReset.textContent = 'Sin ventana activa';
           if (typeof window.updateTimeSliderBounds === 'function') window.updateTimeSliderBounds();
@@ -9792,12 +9888,22 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     if (topCodesCardTitle) {
       topCodesCardTitle.textContent = isCloud ? 'Top Códigos de Error [IDaaS Cloud] Detectados' : 'Top Códigos de Error [520xxx] Detectados';
     }
+    const envInfoDash = classifyAuditEnvironmentMode();
+    const domHostDash = getDominantSourceHost();
     const healthPlatSub = document.getElementById('health-platform-sub');
     if (healthPlatSub) {
-      healthPlatSub.textContent = isCloud
-        ? (isIdaasMigration ? 'Entrust IDaaS Cloud (Log descargado de IDaaS)' : 'Entrust IDaaS Cloud (Portal IDaaS)')
-        : 'IdentityGuard OnPremise';
+      if (envInfoDash.mode === 'SOLO_CLOUD') {
+        healthPlatSub.textContent = isIdaasMigration ? 'Entrust IDaaS Cloud (Log descargado de IDaaS)' : 'Entrust IDaaS Cloud (Portal IDaaS)';
+        healthPlatSub.title = healthPlatSub.textContent;
+      } else if (envInfoDash.mode === 'HIBRIDO') {
+        healthPlatSub.textContent = domHostDash ? `Híbrido • ${domHostDash} (+ IDaaS)` : 'Híbrido (On-Premise + IDaaS Cloud)';
+        healthPlatSub.title = `Sesión Híbrida: On-Premise (${envInfoDash.onPremCount.toLocaleString()}) + IDaaS Cloud (${envInfoDash.cloudCount.toLocaleString()})`;
+      } else {
+        healthPlatSub.textContent = domHostDash ? domHostDash : 'IdentityGuard OnPremise';
+        healthPlatSub.title = domHostDash ? `IdentityGuard OnPremise — ${domHostDash}` : 'IdentityGuard OnPremise';
+      }
     }
+    updateActiveEnvModeBadge();
     const idaasEl = document.getElementById('idaas-events-count');
     const idaasBadge = document.getElementById('idaas-rate-badge');
     const idaasBar = document.getElementById('idaas-progress-bar');
@@ -9879,6 +9985,132 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
   }
   window.updateMetricsAndCharts = updateMetricsAndCharts;
 
+  function createTrendChartInstance(chartType = 'line') {
+    const trendCanvas = document.getElementById('chart-trend');
+    if (!trendCanvas || typeof Chart === 'undefined') return null;
+    if (state.charts.trend) {
+      try { state.charts.trend.destroy(); } catch (_) {}
+      state.charts.trend = null;
+    }
+    const ctx = trendCanvas.getContext('2d');
+    const isBar = chartType === 'bar';
+    const gradTotal = ctx.createLinearGradient(0, 0, 0, 260);
+    gradTotal.addColorStop(0, 'rgba(2, 132, 199, 0.30)');
+    gradTotal.addColorStop(1, 'rgba(2, 132, 199, 0.01)');
+    const gradErr = ctx.createLinearGradient(0, 0, 0, 260);
+    gradErr.addColorStop(0, 'rgba(239, 68, 68, 0.32)');
+    gradErr.addColorStop(1, 'rgba(239, 68, 68, 0.02)');
+
+    state.charts.trend = new Chart(ctx, {
+      type: isBar ? 'bar' : 'line',
+      data: {
+        labels: ['Inicio', 'Cargando...'],
+        datasets: [
+          {
+            label: 'Transacciones Totales',
+            pointRadius: 2,
+            pointHoverRadius: 6,
+            borderWidth: isBar ? 1.2 : 2.2,
+            borderRadius: isBar ? 5 : 0,
+            data: [0, 0],
+            borderColor: '#0284c7',
+            backgroundColor: isBar ? 'rgba(2, 132, 199, 0.78)' : gradTotal,
+            tension: 0.35,
+            fill: !isBar,
+            yAxisID: 'y'
+          },
+          {
+            label: 'Errores Críticos [520xxx / Fallas]',
+            pointRadius: 2,
+            pointHoverRadius: 6,
+            borderWidth: isBar ? 1.2 : 2.2,
+            borderRadius: isBar ? 5 : 0,
+            data: [0, 0],
+            borderColor: '#ef4444',
+            backgroundColor: isBar ? 'rgba(239, 68, 68, 0.85)' : gradErr,
+            tension: 0.35,
+            fill: !isBar,
+            yAxisID: 'y1'
+          },
+          {
+            label: 'Advertencias [WARN / AUD]',
+            pointRadius: 1.5,
+            pointHoverRadius: 5,
+            borderWidth: isBar ? 1.2 : 1.8,
+            borderDash: isBar ? [] : [4, 3],
+            borderRadius: isBar ? 5 : 0,
+            data: [0, 0],
+            borderColor: '#f59e0b',
+            backgroundColor: isBar ? 'rgba(245, 158, 11, 0.82)' : 'rgba(245, 158, 11, 0.08)',
+            tension: 0.35,
+            fill: false,
+            yAxisID: 'y1'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { labels: { color: '#94a3b8', usePointStyle: true, boxWidth: 8, font: { family: 'Segoe UI', weight: '600', size: 11 } } },
+          tooltip: {
+            backgroundColor: '#0f172a',
+            titleColor: '#38bdf8',
+            bodyColor: '#f8fafc',
+            borderColor: '#334155',
+            borderWidth: 1,
+            padding: 10,
+            callbacks: {
+              afterBody: function(items) {
+                if (!items || items.length < 2) return '';
+                const tot = items[0]?.parsed?.y || 0;
+                const err = items[1]?.parsed?.y || 0;
+                if (tot <= 0) return '';
+                return `\n📉 Tasa de Error en intervalo: ${((err / tot) * 100).toFixed(2)}%`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { color: 'rgba(148, 163, 184, 0.1)' }, ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 12, maxRotation: 0, autoSkip: true } },
+          y: {
+            type: 'linear',
+            display: true,
+            position: 'left',
+            beginAtZero: true,
+            grid: { color: 'rgba(148, 163, 184, 0.1)' },
+            ticks: {
+              color: '#0284c7',
+              callback: function(val) {
+                if (val >= 1000000) return (val / 1000000).toFixed(1) + 'M';
+                if (val >= 1000) return (val / 1000).toFixed(0) + 'K';
+                return val;
+              }
+            }
+          },
+          y1: {
+            type: 'linear',
+            display: true,
+            position: 'right',
+            beginAtZero: true,
+            grid: { drawOnChartArea: false },
+            ticks: {
+              color: '#ef4444',
+              font: { size: 10 },
+              callback: function(val) {
+                if (val >= 1000000) return (val / 1000000).toFixed(1) + 'M';
+                if (val >= 1000) return (val / 1000).toFixed(0) + 'K';
+                return val;
+              }
+            }
+          }
+        }
+      }
+    });
+    return state.charts.trend;
+  }
+
   function initCharts() {
     if (typeof Chart === 'undefined') {
       console.warn('Chart.js no disponible en CDN. Activando renderizador gráfico HTML/SVG fallback.');
@@ -9886,121 +10118,7 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       return;
     }
     try {
-      const trendCanvas = document.getElementById('chart-trend');
-      if (trendCanvas) {
-        const ctx = trendCanvas.getContext('2d');
-        const gradTotal = ctx.createLinearGradient(0, 0, 0, 260);
-        gradTotal.addColorStop(0, 'rgba(2, 132, 199, 0.30)');
-        gradTotal.addColorStop(1, 'rgba(2, 132, 199, 0.01)');
-        const gradErr = ctx.createLinearGradient(0, 0, 0, 260);
-        gradErr.addColorStop(0, 'rgba(239, 68, 68, 0.32)');
-        gradErr.addColorStop(1, 'rgba(239, 68, 68, 0.02)');
-
-        state.charts.trend = new Chart(ctx, {
-          type: 'line',
-          data: {
-            labels: ['Inicio', 'Cargando...'],
-            datasets: [
-              {
-                label: 'Transacciones Totales',
-                pointRadius: 2,
-                pointHoverRadius: 6,
-                borderWidth: 2.2,
-                data: [0, 0],
-                borderColor: '#0284c7',
-                backgroundColor: gradTotal,
-                tension: 0.35,
-                fill: true,
-                yAxisID: 'y'
-              },
-              {
-                label: 'Errores Críticos [520xxx / Fallas]',
-                pointRadius: 2,
-                pointHoverRadius: 6,
-                borderWidth: 2.2,
-                data: [0, 0],
-                borderColor: '#ef4444',
-                backgroundColor: gradErr,
-                tension: 0.35,
-                fill: true,
-                yAxisID: 'y1'
-              },
-              {
-                label: 'Advertencias [WARN / AUD]',
-                pointRadius: 1.5,
-                pointHoverRadius: 5,
-                borderWidth: 1.8,
-                borderDash: [4, 3],
-                data: [0, 0],
-                borderColor: '#f59e0b',
-                backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                tension: 0.35,
-                fill: false,
-                yAxisID: 'y1'
-              }
-            ]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: { mode: 'index', intersect: false },
-            plugins: {
-              legend: { labels: { color: '#94a3b8', usePointStyle: true, boxWidth: 8, font: { family: 'Segoe UI', weight: '600', size: 11 } } },
-              tooltip: {
-                backgroundColor: '#0f172a',
-                titleColor: '#38bdf8',
-                bodyColor: '#f8fafc',
-                borderColor: '#334155',
-                borderWidth: 1,
-                padding: 10,
-                callbacks: {
-                  afterBody: function(items) {
-                    if (!items || items.length < 2) return '';
-                    const tot = items[0]?.parsed?.y || 0;
-                    const err = items[1]?.parsed?.y || 0;
-                    if (tot <= 0) return '';
-                    return `\n📉 Tasa de Error en intervalo: ${((err / tot) * 100).toFixed(2)}%`;
-                  }
-                }
-              }
-            },
-            scales: {
-              x: { grid: { color: 'rgba(148, 163, 184, 0.1)' }, ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 10, maxRotation: 0, autoSkip: true } },
-              y: {
-                type: 'linear',
-                display: true,
-                position: 'left',
-                beginAtZero: true,
-                grid: { color: 'rgba(148, 163, 184, 0.1)' },
-                ticks: {
-                  color: '#0284c7',
-                  callback: function(val) {
-                    if (val >= 1000000) return (val / 1000000).toFixed(1) + 'M';
-                    if (val >= 1000) return (val / 1000).toFixed(0) + 'K';
-                    return val;
-                  }
-                }
-              },
-              y1: {
-                type: 'linear',
-                display: true,
-                position: 'right',
-                beginAtZero: true,
-                grid: { drawOnChartArea: false },
-                ticks: {
-                  color: '#ef4444',
-                  font: { size: 10 },
-                  callback: function(val) {
-                    if (val >= 1000000) return (val / 1000000).toFixed(1) + 'M';
-                    if (val >= 1000) return (val / 1000).toFixed(0) + 'K';
-                    return val;
-                  }
-                }
-              }
-            }
-          }
-        });
-      }
+      createTrendChartInstance('line');
 
       const severityCanvas = document.getElementById('chart-severity');
       if (severityCanvas) {
@@ -10144,6 +10262,8 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       ? (state.filteredLogs || [])
       : allLogs;
     const sqlBuckets = Array.isArray(state.globalStreamMetrics?.timelineBuckets) ? state.globalStreamMetrics.timelineBuckets : [];
+    const sqlFineBuckets = Array.isArray(state.globalStreamMetrics?.timelineFineBuckets) ? state.globalStreamMetrics.timelineFineBuckets : [];
+    let usedFine5m = false;
 
     if (activeLogs.length === 0 && (!state.globalStreamMetrics || isWindowActive || sqlBuckets.length === 0)) {
       state.charts.trend.data.labels = ['Sin Datos en Ventana'];
@@ -10180,6 +10300,18 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
         totalData.push(bTotal);
         errorData.push(bCrit);
         warnData.push(bWarn);
+      });
+    } else if (!isWindowActive && activeLogs.length === allLogs.length && sqlBuckets.length > 0 && sqlBuckets.length <= 6 && sqlFineBuckets.length >= 2) {
+      usedFine5m = true;
+      sqlFineBuckets.forEach(b => {
+        const rawB = String(b.bucket || '');
+        labels.push(rawB.length >= 16 ? rawB.slice(5, 16) : (rawB || 'N/A'));
+        const bTot = Number(b.total || 0);
+        const bErr = Number(b.errors || 0);
+        const bInfo = Number(b.info || 0);
+        totalData.push(bTot);
+        errorData.push(bErr);
+        warnData.push(Math.max(0, bTot - bErr - bInfo));
       });
     } else if (!isWindowActive && activeLogs.length === allLogs.length && sqlBuckets.length > 0) {
       sqlBuckets.forEach(b => {
@@ -10254,11 +10386,15 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
       }
     }
 
-    if (labels.length === 1) {
+    const desiredChartType = (labels.length > 0 && labels.length <= 3) ? 'bar' : 'line';
+    if (labels.length === 1 && desiredChartType === 'line') {
       labels = [`${labels[0]} (Inicio)`, `${labels[0]} (Fin)`];
       totalData = [totalData[0], totalData[0]];
       errorData = [errorData[0], errorData[0]];
       warnData = [warnData[0] || 0, warnData[0] || 0];
+    }
+    if (state.charts.trend.config?.type !== desiredChartType) {
+      createTrendChartInstance(desiredChartType);
     }
 
     state.charts.trend.data.labels = labels;
@@ -10271,17 +10407,26 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
 
     const rangeBadge = document.getElementById('trend-time-range-badge');
     if (rangeBadge) {
+      const modeSuffix = usedFine5m
+        ? ' • Intervalos 5 min'
+        : (desiredChartType === 'bar' ? ' • Barras Agrupadas' : '');
       if (isWindowActive) {
         const estEvents = Math.round(activeLogs.length * scaleFactor);
-        rangeBadge.textContent = `🕒 Ventana: ${win.startLabel} ➔ ${win.endLabel} (${estEvents.toLocaleString()} eventos)`;
+        rangeBadge.textContent = `🕒 Ventana: ${win.startLabel} ➔ ${win.endLabel} (${estEvents.toLocaleString()} eventos)${modeSuffix}`;
       } else if (bucketKeys.length > 1) {
-        rangeBadge.textContent = `${bucketKeys[0]} ➔ ${bucketKeys[bucketKeys.length - 1]} (Periodo Completo)`;
+        rangeBadge.textContent = `${bucketKeys[0]} ➔ ${bucketKeys[bucketKeys.length - 1]} (Periodo Completo)${modeSuffix}`;
+      } else if (usedFine5m) {
+        const firstF = String(sqlFineBuckets[0].bucket || '');
+        const lastF = String(sqlFineBuckets[sqlFineBuckets.length - 1].bucket || '');
+        rangeBadge.textContent = desiredChartType === 'bar'
+          ? `${firstF} ➔ ${lastF} (Intervalos 5 min • Barras Agrupadas)`
+          : `${firstF} ➔ ${lastF} (Intervalos 5 min)`;
       } else if (sqlBuckets.length > 0) {
         const firstB = String(sqlBuckets[0].bucket || '');
         const lastB = String(sqlBuckets[sqlBuckets.length - 1].bucket || '');
         const firstFmt = firstB.length === 13 ? `${firstB}:00` : firstB;
         const lastFmt = lastB.length === 13 ? `${lastB}:00` : lastB;
-        rangeBadge.textContent = `${firstFmt} ➔ ${lastFmt} (SQLite Completo)`;
+        rangeBadge.textContent = `${firstFmt} ➔ ${lastFmt} (SQLite Completo)${modeSuffix}`;
       } else if (state.globalStreamMetrics) {
         const totalFmt = (state.globalStreamMetrics.totalLogs || 0).toLocaleString();
         rangeBadge.textContent = `⚡ Flujo Masivo: ${totalFmt} eventos procesados`;
@@ -13233,9 +13378,8 @@ Referencia Manual: ${diag.manualFile || diag.sectionTitle} (${docVerBadge})`;
     document.getElementById('btn-download-exec-report-md')?.addEventListener('click', () => downloadExecutiveReportMarkdown());
 
     // Event Listeners para generación de Informes (Preliminar y Exclusivo de Errores)
-    dom.btnGenerateExecReport?.addEventListener('click', () => generateExecutiveReport(false));
+    // Click handler for #btn-generate-exec-report is registered in initExecReportModule() (with hybrid pre-PDF guard)
     dom.btnExportReport?.addEventListener('click', () => generateExecutiveReport(false));
-    document.getElementById('btn-generate-exec-report')?.addEventListener('click', () => generateExecutiveReport(false));
     document.getElementById('btn-export-report')?.addEventListener('click', () => generateExecutiveReport(false));
     document.getElementById('btn-gen-report-for-detected-520')?.addEventListener('click', () => {
       if (dom.entrustErrorsModal) dom.entrustErrorsModal.classList.remove('active');

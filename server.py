@@ -47,7 +47,54 @@ os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 SERVER_CODE_VERSION = 'v3.19.0'
-STATS_SCHEMA_VERSION = 'v3.19.0-b637'
+STATS_SCHEMA_VERSION = 'v3.19.0-b638'
+
+_ENV_ONPREM_TYPE_RE = re.compile(
+    r'^(?:5(?:2\d{4,5}|[013-9]\d{5})|AUD\d{2,5}|ORA-\d+|JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_|JVM_|RBAuthentication|AuthenticationManagement|UserCardRepository|HAConnectionFactory|AdminContext|SSH-)',
+    re.I,
+)
+_ENV_CLOUD_TYPE_RE = re.compile(r'bulkidentityguard|idg_migration|\.assignedgrid|^idaas', re.I)
+
+
+def _classify_env_mode(has_cloud, has_onprem):
+    if has_cloud and has_onprem:
+        return 'HIBRIDO', 'Híbrido: IdentityGuard OnPremise + Entrust IDaaS Cloud'
+    if has_cloud:
+        return 'SOLO_CLOUD', 'Entrust IDaaS Cloud'
+    return 'SOLO_ONPREM', 'Entrust IdentityGuard OnPremise'
+
+
+def _to_5m_bucket(t_str):
+    if t_str and len(t_str) >= 16 and t_str[4] == '-' and t_str[7] == '-' and t_str[10] == ' ' and t_str[13] == ':':
+        mm_s = t_str[14:16]
+        if mm_s.isdigit():
+            mm_q = (int(mm_s) // 5) * 5
+            return f"{t_str[:14]}{mm_q:02d}"
+    return ''
+
+
+def _fetch_sqlite_fine_buckets_5m(cur, max_rows=200):
+    cur.execute(
+        "SELECT SUBSTR(event_time, 1, 14) || PRINTF('%02d', (CAST(SUBSTR(event_time, 15, 2) AS INTEGER) / 5) * 5) AS fb, "
+        "COUNT(1) AS tot, "
+        "SUM(CASE WHEN UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%' THEN 1 ELSE 0 END) AS errs, "
+        "SUM(CASE WHEN NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') "
+        "AND (UPPER(event_outcome) LIKE '%WARN%' OR UPPER(event_type) LIKE 'AUD%') THEN 1 ELSE 0 END) AS warns "
+        "FROM logs "
+        "WHERE event_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]*' AND LENGTH(event_time) >= 16 "
+        "GROUP BY fb ORDER BY fb ASC LIMIT ?",
+        (int(max_rows),),
+    )
+    return [
+        {
+            'bucket': r[0],
+            'total': int(r[1] or 0),
+            'errors': int(r[2] or 0),
+            'warnings': int(r[3] or 0),
+            'info': max(0, int(r[1] or 0) - int(r[2] or 0) - int(r[3] or 0)),
+        }
+        for r in cur.fetchall() if r[0]
+    ]
 STATS_MIGRATION_LOCK = threading.Lock()
 INDEXING_LOCK = threading.Lock()
 UPLOAD_JOBS_LOCK = threading.Lock()
@@ -2706,14 +2753,14 @@ def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
         "COALESCE(SUM(CASE WHEN UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%' THEN 1 ELSE 0 END), 0), "
         "COALESCE(SUM(CASE WHEN NOT (UPPER(event_outcome) LIKE '%FAIL%' OR UPPER(event_outcome) LIKE '%ERR%') "
         "AND (UPPER(event_outcome) LIKE '%WARN%' OR UPPER(event_type) LIKE 'AUD%') THEN 1 ELSE 0 END), 0), "
-        "COALESCE(MAX(CASE WHEN LOWER(event_type) LIKE '%bulkidentityguard%' THEN 1 ELSE 0 END), 0) "
+        "COALESCE(MAX(CASE WHEN LOWER(event_type) LIKE '%bulkidentityguard%' OR LOWER(event_type) LIKE '%idg_migration%' OR LOWER(event_type) LIKE '%.assignedgrid%' THEN 1 ELSE 0 END), 0) "
         "FROM logs"
     )
     row_agg = cur.fetchone() or (0, 0, 0, 0)
     total_all = int(row_agg[0] or 0)
     errors_all = int(row_agg[1] or 0)
     warnings_all = int(row_agg[2] or 0)
-    is_idaas = bool(row_agg[3])
+    has_cloud = bool(row_agg[3])
 
     exact_unique_users, exact_unique_codes, exact_unique_ips = compute_exact_sqlite_distinct_counts(cur)
 
@@ -2723,6 +2770,12 @@ def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
     )
     event_types_list = [{'code': r[0], 'count': int(r[1] or 0)} for r in cur.fetchall()]
     top_codes_list = list(event_types_list)
+    has_onprem = any(_ENV_ONPREM_TYPE_RE.search(str(item.get('code') or '')) for item in event_types_list)
+    if not has_cloud:
+        has_cloud = any(_ENV_CLOUD_TYPE_RE.search(str(item.get('code') or '')) for item in event_types_list)
+    if not has_onprem and any(re.search(r'identityguard_system|identityguard_audit|ig_system|ig_audit|catalina|tomcat|sam_system|sam_audit', str(f.get('name') or ''), re.I) for f in (loaded_files or [])):
+        has_onprem = True
+    env_mode, detected_platform = _classify_env_mode(has_cloud, has_onprem)
 
     cur.execute(
         "SELECT source_ip, COUNT(1) FROM logs WHERE source_ip IS NOT NULL AND source_ip != '' "
@@ -2761,6 +2814,8 @@ def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
         for r in cur.fetchall() if r[0] and is_valid_user_candidate(r[0])
     ][:200]
 
+    timeline_fine_list = _fetch_sqlite_fine_buckets_5m(cur, max_rows=200) if len(timeline_buckets_list) <= 6 else []
+
     prev_raw_total = sum(int(f.get('rawLinesRead', f.get('count', 0)) or 0) for f in (loaded_files or []))
     prev_folded_total = sum(int(f.get('foldedStackLines', 0) or 0) for f in (loaded_files or []))
 
@@ -2781,7 +2836,9 @@ def recompute_sqlite_stats_obj(cur, target_db, client_name, loaded_files):
         'topUsers': top_users_list,
         'topIps': top_ips_list,
         'timelineBuckets': timeline_buckets_list,
-        'detectedPlatform': 'Entrust IDaaS Cloud' if is_idaas else 'Entrust IdentityGuard OnPremise',
+        'timelineFineBuckets': timeline_fine_list,
+        'environmentMode': env_mode,
+        'detectedPlatform': detected_platform,
         'activeDb': os.path.basename(target_db),
         'client': client_name,
         'loadedFiles': loaded_files or []
@@ -2946,7 +3003,9 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
             code_counts = collections.Counter()
             type_counts = collections.Counter()
             hour_counts = collections.defaultdict(lambda: {'total': 0, 'errors': 0, 'warnings': 0, 'info': 0})
+            fine_counts = collections.defaultdict(lambda: {'total': 0, 'errors': 0, 'warnings': 0, 'info': 0})
             is_idaas = False
+            has_onprem = False
 
             line_num = 0
             file_start_line = 1
@@ -2981,8 +3040,12 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                                 and isinstance(existing_stats.get('loadedFiles'), list)
                                 and prev_total == line_num
                             )
-                            if 'idaas' in str(existing_stats.get('detectedPlatform', '')).lower():
+                            prev_env_mode = str(existing_stats.get('environmentMode') or '')
+                            prev_plat_low = str(existing_stats.get('detectedPlatform', '')).lower()
+                            if prev_env_mode in ('SOLO_CLOUD', 'HIBRIDO') or 'idaas' in prev_plat_low:
                                 is_idaas = True
+                            if prev_env_mode in ('SOLO_ONPREM', 'HIBRIDO') or 'identityguard' in prev_plat_low:
+                                has_onprem = True
                             for item in (existing_stats.get('topUsers') or []):
                                 if item.get('user'):
                                     user_counts[item['user']] += int(item.get('count', 0) or 0)
@@ -3006,6 +3069,17 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                                     hour_counts[bk]['errors'] += b_err
                                     hour_counts[bk]['warnings'] += b_warn
                                     hour_counts[bk]['info'] += b_info
+                            for fb in (existing_stats.get('timelineFineBuckets') or []):
+                                fbk = fb.get('bucket')
+                                if fbk and len(fine_counts) < 450:
+                                    f_tot = int(fb.get('total', 0) or 0)
+                                    f_err = int(fb.get('errors', 0) or 0)
+                                    f_warn = int(fb.get('warnings', 0) or 0)
+                                    f_info = int(fb['info']) if 'info' in fb and 'warnings' in fb else max(0, f_tot - f_err - f_warn)
+                                    fine_counts[fbk]['total'] += f_tot
+                                    fine_counts[fbk]['errors'] += f_err
+                                    fine_counts[fbk]['warnings'] += f_warn
+                                    fine_counts[fbk]['info'] += f_info
                     conn_prev.close()
                 except Exception as merge_err:
                     print(f"Aviso leyendo stats previos para merge: {merge_err}")
@@ -3132,8 +3206,10 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 if etype:
                     type_counts[etype] += 1
                     code_counts[etype] += 1
-                    if 'bulkidentityguard' in etype.lower():
+                    if _ENV_CLOUD_TYPE_RE.search(etype):
                         is_idaas = True
+                    elif _ENV_ONPREM_TYPE_RE.search(etype):
+                        has_onprem = True
 
                 t_str = parsed_row[1]
                 if t_str and len(t_str) >= 13 and re.match(r'^\d{4}-\d{2}-\d{2}', t_str):
@@ -3149,6 +3225,15 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                         hour_counts[h_bucket]['warnings'] += 1
                     else:
                         hour_counts[h_bucket]['info'] += 1
+                    fb_key = _to_5m_bucket(t_str)
+                    if fb_key and (fb_key in fine_counts or len(fine_counts) < 450):
+                        fine_counts[fb_key]['total'] += 1
+                        if is_err:
+                            fine_counts[fb_key]['errors'] += 1
+                        elif is_warn:
+                            fine_counts[fb_key]['warnings'] += 1
+                        else:
+                            fine_counts[fb_key]['info'] += 1
 
                 batch.append(parsed_row)
 
@@ -3371,10 +3456,17 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                     for k, v in user_counts.most_common(300) if is_valid_user_candidate(k)
                 ][:200]
                 top_ips_list = [{'ip': k, 'count': v} for k, v in ip_counts.most_common(150)]
+                if not has_onprem and any(re.search(r'identityguard_system|identityguard_audit|ig_system|ig_audit|catalina|tomcat|sam_system|sam_audit', str(f.get('name') or ''), re.I) for f in loaded_files):
+                    has_onprem = True
+                env_mode, detected_platform = _classify_env_mode(is_idaas, has_onprem)
                 timeline_buckets_list = [
                     {'bucket': k, 'total': v['total'], 'errors': v['errors'], 'warnings': v['warnings'], 'info': v['info']}
                     for k, v in sorted(hour_counts.items())[:2000]
                 ]
+                timeline_fine_list = [
+                    {'bucket': k, 'total': v['total'], 'errors': v['errors'], 'warnings': v['warnings'], 'info': v['info']}
+                    for k, v in sorted(fine_counts.items())[:200]
+                ] if (len(hour_counts) <= 6 or len(fine_counts) <= 96) else []
                 stats_obj = {
                     'status': 'ready',
                     'statsSchemaVersion': STATS_SCHEMA_VERSION,
@@ -3392,7 +3484,9 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                     'topUsers': top_users_list,
                     'topIps': top_ips_list,
                     'timelineBuckets': timeline_buckets_list,
-                    'detectedPlatform': 'Entrust IDaaS Cloud' if is_idaas else 'Entrust IdentityGuard OnPremise',
+                    'timelineFineBuckets': timeline_fine_list,
+                    'environmentMode': env_mode,
+                    'detectedPlatform': detected_platform,
                     'activeDb': os.path.basename(target_db),
                     'client': client_name,
                     'loadedFiles': loaded_files
@@ -5666,10 +5760,12 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 for r in cur.fetchall()
             ]
 
-            # 6. Detección automática de entorno (IDaaS Cloud vs OnPremise)
-            cur.execute("SELECT 1 FROM logs WHERE event_type LIKE '%Bulkidentityguard%' OR message LIKE '%bulkidentityguard%' LIMIT 1")
-            is_idaas = cur.fetchone() is not None
-            detected_platform = 'Entrust IDaaS Cloud' if is_idaas else 'Entrust IdentityGuard OnPremise'
+            # 6. Detección estricta de entorno (SOLO_CLOUD / SOLO_ONPREM / HIBRIDO)
+            cur.execute("SELECT 1 FROM logs WHERE LOWER(event_type) LIKE '%bulkidentityguard%' OR LOWER(event_type) LIKE '%idg_migration%' OR LOWER(event_type) LIKE '%.assignedgrid%' OR LOWER(message) LIKE '%bulkidentityguard%' LIMIT 1")
+            has_cloud = cur.fetchone() is not None
+            has_onprem = any(_ENV_ONPREM_TYPE_RE.search(str(item.get('code') or '')) for item in top_codes)
+            env_mode, detected_platform = _classify_env_mode(has_cloud, has_onprem)
+            timeline_fine_buckets = _fetch_sqlite_fine_buckets_5m(cur, max_rows=200) if len(timeline_buckets) <= 6 else []
 
             exact_u, exact_c, exact_ip = compute_exact_sqlite_distinct_counts(cur)
 
@@ -5689,6 +5785,8 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                 'topUsers': top_users,
                 'topIps': top_ips,
                 'timelineBuckets': timeline_buckets,
+                'timelineFineBuckets': timeline_fine_buckets,
+                'environmentMode': env_mode,
                 'detectedPlatform': detected_platform,
                 'activeDb': os.path.basename(db),
                 'client': client_param or os.path.basename(db).replace('_audit.db', '')

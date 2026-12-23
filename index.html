@@ -17,7 +17,7 @@
   <script src="js/html2pdf.bundle.min.js" defer></script>
 
   <!-- CSS -->
-  <link rel="stylesheet" href="css/styles.css?v=3190_b634">
+  <link rel="stylesheet" href="css/styles.css?v=3190_b638">
 </head>
 <body>
 
@@ -38,7 +38,7 @@
         <div>
           <div class="brand-subtitle" style="display:flex; align-items:center; gap:8px;">
             <span>Suite de Diagnóstico — Entrust IdentityGuard OnPremise</span>
-            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.19.0 (Build 637)</span>
+            <span id="app-version-badge" style="background:rgba(2, 132, 199, 0.15); color:#0284c7; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:10px; border:1px solid rgba(2, 132, 199, 0.3); cursor:pointer; transition:all 0.2s;" onclick="if(window.openVersionModalGlobal) window.openVersionModalGlobal();" title="Clic para ver detalles de compilación, build y estado del sistema">v3.19.0 (Build 638)</span>
           </div>
         </div>
       </div>
@@ -46,9 +46,10 @@
       <div class="header-top-right">
         <div class="active-client-badge" style="display:flex; align-items:center; gap:6px; flex-wrap:nowrap; white-space:nowrap; min-height:36px; padding:3px 10px;">
           <span class="active-client-label" style="white-space:nowrap;">Cliente Activo:</span>
-          <select class="form-control" id="active-client-session-select" style="background:var(--bg-secondary); color:var(--text-main); font-weight:700; border:1px solid var(--border-color); font-size:0.8rem; height:30px; width:240px; padding:2px 8px; cursor:pointer;" onchange="window.selectActiveClientGlobal(this.value)">
+          <select class="form-control" id="active-client-session-select" style="background:var(--bg-secondary); color:var(--text-main); font-weight:700; border:1px solid var(--border-color); font-size:0.8rem; height:30px; width:220px; padding:2px 8px; cursor:pointer;" onchange="window.selectActiveClientGlobal(this.value)">
             <option value="" disabled selected>Cargando clientes...</option>
           </select>
+          <span id="active-env-mode-badge" class="env-mode-badge env-mode-empty" title="Modo de entorno detectado en la sesión activa">Sin Datos</span>
           <button class="btn btn-primary" id="btn-open-create-client-modal" onclick="document.getElementById('client-modal').classList.add('active'); if(window.renderRegisteredClientsList) window.renderRegisteredClientsList();" style="padding:5px 12px; font-size:0.75rem; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;" title="Registrar, editar o cargar configuración real del cliente">+ Cliente</button>
         </div>
 
@@ -479,11 +480,12 @@
               </select>
             </div>
 
-            <!-- Selector de Modo Acumulativo (Desactivado por defecto para auto-limpieza) -->
-            <label style="display:flex; align-items:center; gap:6px; background:var(--bg-primary); border:1px solid var(--border-color); padding:6px 12px; border-radius:6px; font-size:0.8rem; cursor:pointer; color:var(--text-main); font-weight:600;" title="Si se activa, los nuevos archivos cargados se sumarán al análisis actual">
-              <input type="checkbox" id="chk-accumulate-mode" style="cursor:pointer; accent-color:#0284c7;">
-              <span>Modo Acumulativo (Sumar a sesión)</span>
-            </label>
+            <!-- Selector explícito de modo de carga (Reemplazar por defecto para aislamiento SQLite) -->
+            <div id="upload-mode-toggle-group" class="upload-mode-toggle" role="group" aria-label="Modo de carga de archivos">
+              <button type="button" id="btn-upload-mode-replace" class="upload-mode-btn active" data-mode="replace" title="Reemplaza la sesión actual creando una base SQLite aislada limpia (Recomendado)">Reemplazar sesión</button>
+              <button type="button" id="btn-upload-mode-accumulate" class="upload-mode-btn" data-mode="accumulate" title="Suma los nuevos archivos a la sesión activa actual">Acumular</button>
+              <input type="checkbox" id="chk-accumulate-mode" style="display:none;" aria-hidden="true">
+            </div>
 
             <button class="btn btn-danger" id="btn-reset-session" title="Purgar todos los logs de la sesión activa (SQLite + navegador) conservando manuales y configuración" style="font-size:0.8rem; padding:6px 12px; font-weight:700;">Limpiar Todo</button>
             <label class="btn btn-primary" style="margin:0; font-size:0.84rem; padding:8px 20px; background:linear-gradient(135deg, #0284c7, #0369a1); border:1px solid #38bdf8; cursor:pointer; font-weight:700; display:inline-flex; align-items:center; gap:8px; box-shadow:0 0 12px rgba(2,132,199,0.35);">
@@ -1837,7 +1839,7 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
   <script src="js/user-trace-report.js?v=3190_b637"></script>
   <script src="js/crypto-auditor.js?v=550.0"></script>
   <script src="js/pcap-analyzer.js?v=608.0"></script>
-  <script src="js/app.js?v=3190_b637"></script>
+  <script src="js/app.js?v=3190_b638"></script>
   <script src="js/enterprise-suite-v319.js?v=629.0"></script>
 
 
@@ -2135,6 +2137,27 @@ REM Seleccione un certificado de la tabla superior para ver los comandos de reno
               <tbody id="rbac-audit-tbody"></tbody>
             </table>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Confirmación Pre-PDF para Fuentes Mezcladas (Modo Híbrido) -->
+  <div class="modal-overlay" id="hybrid-warning-modal">
+    <div class="modal-content" style="max-width:560px; padding:0; overflow:hidden; border:1px solid rgba(245, 158, 11, 0.55);">
+      <div class="modal-header" style="background:linear-gradient(135deg, #78350f, #b45309); padding:14px 20px; border-bottom:1px solid rgba(251, 191, 36, 0.35);">
+        <div class="modal-title" style="color:#fff; font-size:1.02rem; font-weight:800;">Advertencia: Sesión en Modo Híbrido Detectada</div>
+        <button type="button" class="btn-close-modal" id="btn-hybrid-confirm-cancel-x" style="color:#fff;" onclick="document.getElementById('hybrid-warning-modal').classList.remove('active');">&times;</button>
+      </div>
+      <div style="padding:18px 20px; display:flex; flex-direction:column; gap:14px;">
+        <p style="margin:0; font-size:0.88rem; color:var(--text-main); line-height:1.5;">
+          La sesión activa mezcla fuentes de <strong>Entrust IdentityGuard On-Premise</strong> y <strong>Entrust IDaaS Cloud</strong>. Para evitar confusiones en auditoría, el dictamen dividirá automáticamente el Veredicto y la Sección 4 en <strong>Bloque A (On-Premise)</strong> y <strong>Bloque B (IDaaS Cloud)</strong>.
+        </p>
+        <div id="hybrid-warning-summary" style="background:rgba(245, 158, 11, 0.1); border:1px solid rgba(245, 158, 11, 0.35); border-radius:8px; padding:10px 14px; font-size:0.82rem; color:var(--text-main); line-height:1.55;"></div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end;">
+          <button type="button" class="btn" id="btn-hybrid-confirm-cancel" style="background:var(--bg-secondary); color:var(--text-main); border:1px solid var(--border-color); font-size:0.8rem; font-weight:700; padding:7px 14px;">Cancelar</button>
+          <button type="button" class="btn" id="btn-hybrid-goto-analyzer" style="background:#0369a1; color:#fff; border:none; font-size:0.8rem; font-weight:700; padding:7px 14px;">Ir al Analizador para Separar Fuentes</button>
+          <button type="button" class="btn" id="btn-hybrid-confirm-continue" style="background:#d97706; color:#fff; border:none; font-size:0.8rem; font-weight:800; padding:7px 14px;">Continuar en Modo Híbrido (Bloques A/B)</button>
         </div>
       </div>
     </div>
