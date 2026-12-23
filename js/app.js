@@ -1882,11 +1882,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 638,
+    build: 639,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-23 11:30',
+    buildDate: '2026-12-23 16:20',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -4457,9 +4457,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const reportFileCount = consolidated.fileCount || 1;
     const fileWordEs = reportFileCount === 1 ? 'archivo' : 'archivos';
     const fileWordEn = reportFileCount === 1 ? 'file' : 'files';
+    const fileAnalyzedEs = reportFileCount === 1 ? 'archivo analizado' : 'archivos analizados';
     const reportScopeText = onlyCatalogErrors
-      ? i18n.scopeCatalog.replace('{count}', totalCount.toLocaleString()).replace('{files} archivos', `${reportFileCount} ${fileWordEs}`).replace('{files} files', `${reportFileCount} ${fileWordEn}`).replace('{files}', reportFileCount)
-      : i18n.scopeConsolidated.replace('{count}', totalCount.toLocaleString()).replace('{files} archivos', `${reportFileCount} ${fileWordEs}`).replace('{files} files', `${reportFileCount} ${fileWordEn}`).replace('{files}', reportFileCount);
+      ? i18n.scopeCatalog.replace('{count}', totalCount.toLocaleString()).replace('{files} archivos analizados', `${reportFileCount} ${fileAnalyzedEs}`).replace('{files} archivos', `${reportFileCount} ${fileWordEs}`).replace('{files} files', `${reportFileCount} ${fileWordEn}`).replace('{files}', reportFileCount)
+      : i18n.scopeConsolidated.replace('{count}', totalCount.toLocaleString()).replace('{files} archivos analizados', `${reportFileCount} ${fileAnalyzedEs}`).replace('{files} archivos', `${reportFileCount} ${fileWordEs}`).replace('{files} files', `${reportFileCount} ${fileWordEn}`).replace('{files}', reportFileCount);
 
     let incidentsHtml = '';
     let topCodesHtml = '';
@@ -4872,8 +4873,12 @@ document.addEventListener('DOMContentLoaded', () => {
       userCensusReportRowsHtml += `<tr><td colspan="5" style="padding:8px 10px; border:1px solid #cbd5e1; background:#eff6ff; color:#0c4a6e; font-size:10px; text-align:center; font-weight:600;">${extraUsrMsg}${csvDlBtn}</td></tr>`;
     }
 
+    const cloudTenantFromFiles = (state.loadedFiles || [])
+      .map(f => String(f.serverTag || f.nodeName || '').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, '').trim())
+      .find(s => /https?:\/\/|trustedauth\.com/i.test(s)) || '';
     const userOriginHosts = Array.from(new Set(sortedForensicUsers.flatMap(u => Array.from(u.ips || []).filter(Boolean))));
-    const originHostDisplay = userOriginHosts.length > 0 ? userOriginHosts.slice(0, 3).join(', ') : 'idaas.entrust.com';
+    const originHostDisplay = cloudTenantFromFiles
+      || (userOriginHosts.length > 0 ? userOriginHosts.slice(0, 3).join(', ') : 'idaas.entrust.com');
 
     const buildCompactCloudUserAnnexHtml = () => {
       const grpUnproc = [];
@@ -5874,7 +5879,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div style="background:#fff; border:1px solid #e2e8f0; padding:10px 14px; border-radius:6px; margin-bottom:12px;">
             <div style="font-size:10px; font-weight:bold; color:#0a3d6d; text-transform:uppercase; margin-bottom:6px; display:flex; justify-content:space-between;">
               <span>${i18n.severityDistribution}</span>
-              <span style="color:#64748b; font-weight:normal;">${i18n.totalProcessed.replace('{count}', totalCount.toLocaleString()).replace('{files}', consolidated.fileCount || 1)}</span>
+              <span style="color:#64748b; font-weight:normal;">${i18n.totalProcessed.replace('{count}', totalCount.toLocaleString()).replace('{files} archivos', `${reportFileCount} ${fileWordEs}`).replace('{files} files', `${reportFileCount} ${fileWordEn}`).replace('{files}', reportFileCount)}</span>
             </div>
             <div style="height:10px; background:#e2e8f0; border-radius:5px; overflow:hidden; display:flex; margin-bottom:8px;">
               <div style="width:${visualCritPct}%; background:#dc2626;" title="CRITICAL/ERROR"></div>
@@ -6734,10 +6739,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    const rawRecVer = String(activeClient.version || '');
+    const rawRecBuild = String(activeClient.build || '').trim();
+    const cleanRecVerBuild = (rawRecBuild && !rawRecVer.includes(rawRecBuild))
+      ? `${rawRecVer} (${rawRecBuild})`
+      : rawRecVer;
     if (isEn) {
-      items.push(`<li><strong>Vendor Security Patch Review for ${escapeHtml(activeClient.version)}:</strong> Validate vendor security updates and maintenance bulletins for version <strong>${escapeHtml(activeClient.version)} (${escapeHtml(activeClient.build)})</strong> according to official ${platformTitle} documentation. <em style="color:#64748b; font-size:11px;">(Ref. Release Notes & Advisory Bulletins - ${platformTitle})</em></li>`);
+      items.push(`<li><strong>Vendor Security Patch Review for ${escapeHtml(activeClient.version)}:</strong> Validate vendor security updates and maintenance bulletins for version <strong>${escapeHtml(cleanRecVerBuild)}</strong> according to official ${platformTitle} documentation. <em style="color:#64748b; font-size:11px;">(Ref. Release Notes & Advisory Bulletins - ${platformTitle})</em></li>`);
     } else {
-      items.push(`<li><strong>Revisión de Parches Oficiales para ${escapeHtml(activeClient.version)}:</strong> Validar la aplicación de los parches e hitos oficializados por Entrust para la versión <strong>${escapeHtml(activeClient.version)} (${escapeHtml(activeClient.build)})</strong> según la documentación técnica oficial de ${platformTitle}. <em style="color:#64748b; font-size:11px;">(Ref. Release Notes & Advisory Bulletins - ${platformTitle})</em></li>`);
+      items.push(`<li><strong>Revisión de Parches Oficiales para ${escapeHtml(activeClient.version)}:</strong> Validar la aplicación de los parches e hitos oficializados por Entrust para la versión <strong>${escapeHtml(cleanRecVerBuild)}</strong> según la documentación técnica oficial de ${platformTitle}. <em style="color:#64748b; font-size:11px;">(Ref. Release Notes & Advisory Bulletins - ${platformTitle})</em></li>`);
     }
 
     return items.join('\n');
