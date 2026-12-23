@@ -131,7 +131,7 @@ sync_diagnostic() {
                 printf "${CYAN}   ↻ Purgando procesos server.py previos en :8085...${NC}\n"
             fi
 
-            sudo pkill -9 -f "$DIR_DIAGNOSTIC/server.py" 2>/dev/null || true
+            sudo pkill -9 -f "python3.*$DIR_DIAGNOSTIC/[s]erver\.py" 2>/dev/null || true
             local PIDS_8085
             PIDS_8085=$(sudo lsof -t -i:8085 2>/dev/null || true)
             if [ -n "$PIDS_8085" ]; then
@@ -238,7 +238,7 @@ start_server_8085() {
         if [ -z "$UNIT_NAME" ] && systemctl list-unit-files logdiagnostix.service 2>/dev/null | grep -q "logdiagnostix.service"; then
             UNIT_NAME="logdiagnostix.service"
         fi
-        sudo pkill -9 -f "$DIR_DIAGNOSTIC/server.py" 2>/dev/null || true
+        sudo pkill -9 -f "python3.*$DIR_DIAGNOSTIC/[s]erver\.py" 2>/dev/null || true
         sudo kill -9 $(sudo lsof -t -i:8085 2>/dev/null) 2>/dev/null || true
         sudo fuser -k 8085/tcp >/dev/null 2>&1 || true
         sleep 1
