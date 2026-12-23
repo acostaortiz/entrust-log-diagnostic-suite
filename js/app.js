@@ -1882,11 +1882,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let systemVersionData = {
     appName: 'IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise',
     version: 'v3.19.0',
-    build: 639,
+    build: 640,
     releaseChannel: 'Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)',
     gitCommit: 'ENTERPRISE-GOVERNANCE-3190',
     gitBranch: 'main',
-    buildDate: '2026-12-23 16:20',
+    buildDate: '2026-12-23 17:00',
     engineer: 'Tomás Acosta',
     organization: 'IT Servicios de Venezuela, S.A.'
   };
@@ -4776,23 +4776,45 @@ document.addEventListener('DOMContentLoaded', () => {
       topCodesHtml += `<tr><td colspan="4" style="padding:8px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:10px; text-align:center; font-weight:600;">${extraMsg4}</td></tr>`;
     }
 
-    // Construir Sección III: Censo Nominal de Usuarios y Secuencia de Solicitudes (Solicitud 1 -> Solicitud N)
+    const isHostSshOnlyUser = (u) => {
+      if (!u) return false;
+      if (u.userScope === 'HOST_SSH') return true;
+      const keys = Object.keys(u.codes || {});
+      return keys.length > 0 && keys.every(k => /^(?:SSH-FAIL|SSH-AUTH|OS_SYSTEM|AGENT_LOG)$/i.test(String(k)));
+    };
+    const selectWeightedLatencyOperations = (byOpArr, totalTxCount, precomputedPrimary = null, precomputedSpikes = null) => {
+      const ops = Array.isArray(byOpArr) ? byOpArr : [];
+      const minTx = totalTxCount >= 50 ? Math.max(50, Math.floor(totalTxCount * 0.01)) : 1;
+      const eligible = ops.filter(op => Number(op?.txCount || 0) >= minTx);
+      const pool = eligible.length > 0 ? eligible : ops;
+      const primaryOp = precomputedPrimary || ([...pool].sort(
+        (a, b) => (Number(b?.p95Ms || 0) - Number(a?.p95Ms || 0)) || (Number(b?.maxMs || 0) - Number(a?.maxMs || 0)) || (Number(b?.txCount || 0) - Number(a?.txCount || 0))
+      )[0] || null);
+      const lowVolumeSpikes = Array.isArray(precomputedSpikes)
+        ? precomputedSpikes
+        : ops.filter(op => op !== primaryOp && Number(op?.txCount || 0) < minTx && (Number(op?.p95Ms || 0) > 1000 || Number(op?.maxMs || 0) > 5000))
+            .sort((a, b) => (Number(b?.p95Ms || 0) - Number(a?.p95Ms || 0)) || (Number(b?.maxMs || 0) - Number(a?.maxMs || 0)))
+            .slice(0, 3);
+      return { primaryOp, lowVolumeSpikes, minTx };
+    };
+
+    // Construir Sección III: Censo Nominal de Usuarios Entrust (separado de Seguridad de Host Linux/SSH)
     const sortedForensicUsers = [...forensicUsersList].sort((a, b) => (b.isLocked ? 2 : (b.hadHistoricalLock ? 1 : 0)) - (a.isLocked ? 2 : (a.hadHistoricalLock ? 1 : 0)) || (b.errors - a.errors) || (b.totalEvents - a.totalEvents));
+    const entrustForensicUsers = sortedForensicUsers.filter(u => !isHostSshOnlyUser(u));
+    const hostSshUsers = sortedForensicUsers.filter(isHostSshOnlyUser);
     const totalValidUsersCount = fmData
-      ? Number(fmData.uniqueValidUsers ?? sortedForensicUsers.length)
-      : Math.max(sortedForensicUsers.length, state.globalStreamMetrics?.totalUniqueUsers || 0);
+      ? (hostSshUsers.length > 0 ? entrustForensicUsers.length : Number(fmData.uniqueValidUsers ?? entrustForensicUsers.length))
+      : entrustForensicUsers.length;
     const usersWithErrorsCount = fmData
-      ? Number(fmData.usersWithErrors ?? sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked).length)
-      : sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked).length;
-    const usersCleanCount = fmData
-      ? Number(fmData.usersClean ?? Math.max(0, totalValidUsersCount - usersWithErrorsCount))
-      : Math.max(0, totalValidUsersCount - usersWithErrorsCount);
-    const lockedUsersCount = (fmData && typeof fmData.activeLockedUsers === 'number')
+      ? (hostSshUsers.length > 0 ? entrustForensicUsers.filter(u => u.errors > 0 || u.isLocked).length : Number(fmData.usersWithErrors ?? entrustForensicUsers.filter(u => u.errors > 0 || u.isLocked).length))
+      : entrustForensicUsers.filter(u => u.errors > 0 || u.isLocked).length;
+    const usersCleanCount = Math.max(0, totalValidUsersCount - usersWithErrorsCount);
+    const lockedUsersCount = (fmData && typeof fmData.activeLockedUsers === 'number' && hostSshUsers.length === 0)
       ? fmData.activeLockedUsers
-      : sortedForensicUsers.filter(u => u.isLocked).length;
-    const recoveredLockCount = (fmData && typeof fmData.recoveredLockedUsers === 'number')
+      : entrustForensicUsers.filter(u => u.isLocked).length;
+    const recoveredLockCount = (fmData && typeof fmData.recoveredLockedUsers === 'number' && hostSshUsers.length === 0)
       ? fmData.recoveredLockedUsers
-      : sortedForensicUsers.filter(u => u.hadHistoricalLock && !u.isLocked).length;
+      : entrustForensicUsers.filter(u => u.hadHistoricalLock && !u.isLocked).length;
 
     const isIpAddressLiteral = (val) => {
       const s = String(val || '').trim();
@@ -4806,8 +4828,8 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const userCensusReportRowsHtmlArr = [];
-    const maxDisplayCensus = sortedForensicUsers.length > 60 ? 25 : sortedForensicUsers.length;
-    sortedForensicUsers.slice(0, maxDisplayCensus).forEach((u, uIdx) => {
+    const maxDisplayCensus = entrustForensicUsers.length > 60 ? 25 : entrustForensicUsers.length;
+    entrustForensicUsers.slice(0, maxDisplayCensus).forEach((u, uIdx) => {
       const isAutoRecovered = /Auto-Recuperaci/i.test(u.patternCategory || '');
       const uCodesKeys = Object.keys(u.codes || {}).join(' ').toLowerCase();
       const isMigDup = uCodesKeys.includes('duplicate_user');
@@ -4987,16 +5009,37 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>`;
     };
 
+    const hostSshRowsHtml = hostSshUsers.slice(0, 15).map((hu, hIdx) => {
+      const hCodes = Object.entries(hu.codes || {}).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<code>${escapeHtml(c)}(${n})</code>`).join(' ');
+      const hIps = Array.from(hu.ips || []).filter(Boolean).join(', ') || 'local';
+      return `<tr style="background:${hIdx % 2 === 0 ? '#ffffff' : '#f8fafc'}; page-break-inside:avoid; break-inside:avoid;">
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; font-family:monospace; font-weight:700; color:#334155;">${escapeHtml(hu.username)}</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; font-family:monospace; font-size:9.5px; color:#475569;">${escapeHtml(hIps)}</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; text-align:center; font-family:monospace; font-weight:700; color:${hu.errors > 0 ? '#b91c1c' : '#15803d'};">${hu.errors.toLocaleString()} / ${hu.totalEvents.toLocaleString()}</td>
+        <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:9.5px; color:#334155;">${hCodes} — Intentos SSH / acceso de sistema Linux (aislado del motor de autenticación Entrust IdentityGuard).</td>
+      </tr>`;
+    }).join('');
+    const hostSshBlockHtml = hostSshUsers.length > 0
+      ? `<div style="margin-top:14px; border:1px solid #cbd5e1; border-left:4px solid #475569; border-radius:6px; padding:10px 12px; background:#f8fafc; page-break-inside:avoid; break-inside:avoid;">
+          <div style="font-weight:800; color:#334155; font-size:12px; margin-bottom:4px;">6B. Seguridad de Host (Linux / SSH — Escáneres y Accesos OS) — [${hostSshUsers.length} cuenta(s) separada(s) del Censo Entrust]</div>
+          <div style="font-size:10px; color:#475569; margin-bottom:8px;">Estas cuentas corresponden exclusivamente a trazas del sistema operativo (<code>SSH-FAIL</code> / <code>SSH-AUTH</code> en <code>journalctl</code>/<code>syslog</code>) y se muestran aquí para no contaminar el diagnóstico de usuarios IdentityGuard.</div>
+          <table class="report-table" style="width:100%; border-collapse:collapse; font-size:10px; table-layout:fixed; word-wrap:break-word;">
+            <thead><tr style="background:#334155; color:#ffffff; text-align:left;"><th style="padding:6px 8px; border:1px solid #334155; width:20%; color:#fff;">Cuenta Linux / Escáner</th><th style="padding:6px 8px; border:1px solid #334155; width:18%; color:#fff;">IP / Origen</th><th style="padding:6px 8px; border:1px solid #334155; width:14%; text-align:center; color:#fff;">Fallos / Total</th><th style="padding:6px 8px; border:1px solid #334155; width:48%; color:#fff;">Evidencia OS / SSH</th></tr></thead>
+            <tbody>${hostSshRowsHtml}</tbody>
+          </table>
+        </div>`
+      : '';
+
     const userCensusSectionHtml = isCompactCloudMigration
       ? buildCompactCloudUserAnnexHtml()
       : `
       <div style="margin-top:20px; margin-bottom:25px;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
-          7. Censo Forense de Usuarios &amp; Secuencia de Solicitudes (Solicitud 1 -&gt; Solicitud N) — [${totalValidUsersCount.toLocaleString()} Usuarios Reales Validados | 0 Falsos Positivos]
+          6. Censo Forense de Usuarios Entrust &amp; Secuencia de Solicitudes (Solicitud 1 -&gt; Solicitud N) — [${totalValidUsersCount.toLocaleString()} Usuarios Reales Validados | 0 Falsos Positivos]
         </h3>
         <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:12px;">
           <div style="background:#f0f9ff; border:1px solid #bae6fd; padding:8px 12px; border-radius:6px; font-size:11px;">
-            <strong style="color:#0369a1;">Total Usuarios Nominales Reales:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#0a3d6d;">${totalValidUsersCount.toLocaleString()}</span> (Depuración estricta anti-alucinación)
+            <strong style="color:#0369a1;">Total Usuarios Nominales Reales:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#0a3d6d;">${totalValidUsersCount.toLocaleString()}</span> (Solo identidades Entrust)
           </div>
           <div style="background:#fef2f2; border:1px solid #fecaca; padding:8px 12px; border-radius:6px; font-size:11px;">
             <strong style="color:#b91c1c;">Usuarios con Errores / Bloqueos:</strong> <span style="font-family:monospace; font-weight:900; font-size:14px; color:#dc2626;">${usersWithErrorsCount.toLocaleString()}</span> <span style="font-size:9.5px; color:#64748b; font-weight:700;">(${lockedUsersCount.toLocaleString()} activos / ${recoveredLockCount.toLocaleString()} recuperados)</span>
@@ -5016,9 +5059,10 @@ document.addEventListener('DOMContentLoaded', () => {
             </tr>
           </thead>
           <tbody>
-            ${userCensusReportRowsHtml || `<tr><td colspan="5" style="padding:12px; text-align:center; color:#64748b;">No se identificaron usuarios nominales en la muestra actual.</td></tr>`}
+            ${userCensusReportRowsHtml || `<tr><td colspan="5" style="padding:12px; text-align:center; color:#64748b;">No se identificaron usuarios nominales de Entrust IdentityGuard en la muestra actual.</td></tr>`}
           </tbody>
         </table>
+        ${hostSshBlockHtml}
       </div>
     `;
 
@@ -5117,14 +5161,14 @@ document.addEventListener('DOMContentLoaded', () => {
       ? `
       <div style="margin-top:18px; margin-bottom:18px; page-break-inside:avoid; break-inside:avoid;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0284c7; padding-left:10px; margin-bottom:8px; font-size:15px;">
-          ${isCompactCloudMigration ? '6. Alcance de Infraestructura Local (No Aplica — Entrust IDaaS Cloud)' : '8. Alcance de Infraestructura Local (No Aplica — Entrust IDaaS Cloud)'}
+          ${isCompactCloudMigration ? '6. Alcance de Infraestructura Local (No Aplica — Entrust IDaaS Cloud)' : '7. Alcance de Infraestructura Local (No Aplica — Entrust IDaaS Cloud)'}
         </h3>
         ${cloudInfraNoticeHtml}
       </div>`
       : `
       <div style="margin-top:20px; margin-bottom:25px; page-break-inside:avoid; break-inside:avoid;">
         <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:10px; font-size:15px;">
-          8. Diagnóstico Verificable de Salud de Base de Datos, Contenedor Tomcat/JVM &amp; Dictamen Post-Mortem (Entrust TrustedCare)
+          7. Diagnóstico Verificable de Salud de Base de Datos, Contenedor Tomcat/JVM &amp; Dictamen Post-Mortem (Entrust TrustedCare)
         </h3>
         <div style="background:${dbHealthObj.totalDbIncidents === 0 ? '#f0fdf4' : '#fef2f2'}; border:1px solid ${dbHealthObj.totalDbIncidents === 0 ? '#86efac' : '#fca5a5'}; border-left:5px solid ${dbHealthObj.totalDbIncidents === 0 ? '#16a34a' : '#dc2626'}; padding:10px 14px; border-radius:6px; margin-bottom:12px; font-size:11px;">
           <strong style="color:${dbHealthObj.totalDbIncidents === 0 ? '#166534' : '#991b1b'};">
@@ -5298,7 +5342,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? `<div style="border:1.5px solid #dc2626; background:#fff1f2; color:#991b1b; padding:6px 8px; border-radius:4px; margin-bottom:8px; font-size:10px;"><div style="font-weight:900; margin-bottom:3px;">[URGENCIA OPERATIVA - BANDERA ROJA]</div>${redFlagItems.join('')}</div>`
       : '';
 
-    const topFailedUsersPills = sortedForensicUsers
+    const topFailedUsersPills = entrustForensicUsers
       .filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock)
       .slice(0, 5)
       .map(u => `<span class="rpt-user-pill" style="display:inline-block; max-width:100%; background:#ffffff; color:#991b1b; border:1px solid #fecaca; border-radius:4px; padding:2px 6px; font-family:'Segoe UI', Arial, sans-serif; letter-spacing:0.35px; font-size:10px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">${u.isLocked ? '[BLOQ] ' : ''}${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`)
@@ -5306,20 +5350,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const topUsersChipsBlock = topFailedUsersPills
       ? `<div class="rpt-user-pill-list" style="display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 8px 0;">${topFailedUsersPills}</div>`
       : '';
-    // Telemetría de Latencia conectada con Veredicto y Roadmap (Front 2: p95 > 1,000 ms o Max > 5,000 ms)
+    // Telemetría de Latencia ponderada por volumen (Build 640: mínimo 50 txs o >= 1% del total)
     const latSumRpt = fmData?.latencyTelemetry?.summary || null;
     const latTxCnt = Number(latSumRpt?.txCount || 0);
     const latP95Ms = Number(latSumRpt?.p95Ms || 0);
     const latP99Ms = Number(latSumRpt?.p99Ms || 0);
     const latMaxMs = Number(latSumRpt?.maxMs || 0);
     const hasLatencyDegradation = latTxCnt > 0 && (latP95Ms > 1000 || latMaxMs > 5000);
-    const worstLatOp = [...(Array.isArray(fmData?.latencyTelemetry?.byOperation) ? fmData.latencyTelemetry.byOperation : [])]
-      .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0] || null;
+    const { primaryOp: worstLatOp, lowVolumeSpikes: latSpikesLowVol, minTx: latMinTx } = selectWeightedLatencyOperations(
+      fmData?.latencyTelemetry?.byOperation,
+      latTxCnt,
+      fmData?.latencyTelemetry?.primaryOperation || null,
+      fmData?.latencyTelemetry?.lowVolumeSpikes || null
+    );
     const worstLatNode = [...(Array.isArray(fmData?.latencyTelemetry?.byNode) ? fmData.latencyTelemetry.byNode : [])]
       .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0] || null;
     const fmtMsSec = (ms) => ms >= 1000 ? `${(ms / 1000).toFixed(2)} s (${ms.toLocaleString()} ms)` : `${ms.toLocaleString()} ms`;
+    const latOpLabelHtml = worstLatOp
+      ? `<code>${escapeHtml(worstLatOp.operation || '')}</code> (${Number(worstLatOp.txCount || 0).toLocaleString()} txs, p95 = ${fmtMsSec(Number(worstLatOp.p95Ms || 0))})`
+      : '';
+    const latSpikesNoteHtml = latSpikesLowVol.length > 0
+      ? ` <span style="color:#7c2d12; font-size:9.5px;">| Picos puntuales (&lt; ${latMinTx} txs): ${latSpikesLowVol.map(sp => `<code>${escapeHtml(sp.operation || '')}</code> (${Number(sp.txCount || 0)} txs, p95 = ${fmtMsSec(Number(sp.p95Ms || 0))})`).join(', ')}</span>`
+      : '';
     const phase1LatencyHtml = hasLatencyDegradation
-      ? `<div style="background:#ffffff; border:1px solid #fdba74; border-left:3px solid #ea580c; border-radius:4px; padding:6px 8px; margin-bottom:6px; font-size:10px; color:#9a3412;"><strong>[DEGRADACIÓN DE LATENCIA JDBC/API]:</strong> Se detectó <strong>p95 = ${fmtMsSec(latP95Ms)}</strong>, <strong>p99 = ${fmtMsSec(latP99Ms)}</strong> y <strong>Máx = ${fmtMsSec(latMaxMs)}</strong>${worstLatOp ? ` en <code>${escapeHtml(worstLatOp.operation || '')}</code>` : ''}${worstLatNode ? ` (nodo <code>${escapeHtml(worstLatNode.nodeName || '')}</code>)` : ''}. Auditar de inmediato pool JDBC, hilos bloqueados en Tomcat y consultas lentas.</div>`
+      ? `<div style="background:#ffffff; border:1px solid #fdba74; border-left:3px solid #ea580c; border-radius:4px; padding:6px 8px; margin-bottom:6px; font-size:10px; color:#9a3412;"><strong>[DEGRADACIÓN DE LATENCIA JDBC/API]:</strong> Se detectó <strong>p95 = ${fmtMsSec(latP95Ms)}</strong>, <strong>p99 = ${fmtMsSec(latP99Ms)}</strong> y <strong>Máx = ${fmtMsSec(latMaxMs)}</strong>${worstLatOp ? ` en ${latOpLabelHtml}` : ''}${worstLatNode ? ` (nodo <code>${escapeHtml(worstLatNode.nodeName || '')}</code>)` : ''}. Auditar de inmediato pool JDBC, hilos bloqueados en Tomcat y consultas lentas.${latSpikesNoteHtml}</div>`
       : '';
     const phase2LatencyHtml = hasLatencyDegradation
       ? `<br>• <strong>Remediación de Latencia JDBC/Oracle:</strong> Revisar planes de ejecución/índices Oracle para <code>${escapeHtml(worstLatOp?.operation || 'UpdateUserInfo / JDBC')}</code>, ajustar <code>maxActive</code> JDBC / <code>maxThreads</code> Tomcat${worstLatNode?.nodeName ? ` en <code>${escapeHtml(worstLatNode.nodeName)}</code>` : ''} y validar latencia hacia LDAP/AD.`
@@ -5361,7 +5415,7 @@ document.addEventListener('DOMContentLoaded', () => {
       verdictLevel = 'MEDIO'; verdictColor = '#d97706'; verdictBg = '#fffbeb'; verdictIcon = '[ALERTA]';
     }
     const topThreeHtml = sortedIncidents.slice(0, 3).map((it, i) => `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #cbd5e1; font-size:11px;"><span><strong>${i + 1}.</strong> <code>${escapeHtml(it.code)}</code></span><strong style="font-family:monospace;">${it.count.toLocaleString()} (${formatPctStr(it.count, totalCount)})</strong></div>`).join('') || `<div style="font-size:11px; color:#64748b;">Sin códigos de error en la muestra.</div>`;
-    const priorityUsersHtml = sortedForensicUsers.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock).slice(0, 8).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:2px 3px 0 0; padding:2px 7px; border-radius:10px; font-family:'Segoe UI', Arial, sans-serif; letter-spacing:0.35px; font-size:10px; font-weight:700; background:${u.isLocked ? '#ffe4e6' : '#fef3c7'}; color:${u.isLocked ? '#be123c' : '#92400e'}; border:1px solid ${u.isLocked ? '#fda4af' : '#fcd34d'};">${u.isLocked ? '[BLOQ]' : (u.hadHistoricalLock ? '[REC]' : '[WARN]')} ${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`).join('') || '<span style="font-size:10.5px; color:#15803d; font-weight:700;">Ninguna: todos los usuarios sin fallas.</span>';
+    const priorityUsersHtml = entrustForensicUsers.filter(u => u.errors > 0 || u.isLocked || u.hadHistoricalLock).slice(0, 8).map(u => `<span style="display:inline-block; line-height:1.35; max-width:100%; overflow-wrap:anywhere; word-break:break-word; margin:2px 3px 0 0; padding:2px 7px; border-radius:10px; font-family:'Segoe UI', Arial, sans-serif; letter-spacing:0.35px; font-size:10px; font-weight:700; background:${u.isLocked ? '#ffe4e6' : '#fef3c7'}; color:${u.isLocked ? '#be123c' : '#92400e'}; border:1px solid ${u.isLocked ? '#fda4af' : '#fcd34d'};">${u.isLocked ? '[BLOQ]' : (u.hadHistoricalLock ? '[REC]' : '[WARN]')} ${escapeHtml(maskPiiUser(u.username))} (${u.errors})</span>`).join('') || '<span style="font-size:10.5px; color:#15803d; font-weight:700;">Ninguna: todos los usuarios Entrust sin fallas.</span>';
     const userFailureScopeTotal = (fmData && typeof fmData.totalUserErrorEvents === 'number')
       ? fmData.totalUserErrorEvents
       : sortedForensicUsers.reduce((acc, u) => acc + Number(u.errors || 0), 0);
@@ -5381,7 +5435,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? `<div>• Infraestructura OnPremise (Oracle DB / Tomcat): <strong>N/A — Log descargado desde Entrust IDaaS Cloud</strong> (sin trazas locales de Oracle/Catalina).</div>`
       : `<div>• Base de datos: <strong>${dbIncidentsReal === 0 ? 'SALUDABLE (0 errores ORA/JDBC)' : dbIncidentsReal.toLocaleString() + ' incidentes de persistencia'}</strong> • Tomcat/JVM: <strong>${countTomcatErrTotal === 0 ? 'SALUDABLE' : countTomcatErrTotal.toLocaleString() + ' fallos críticos'}</strong>.</div>`;
     const verdictLatencyLine = hasLatencyDegradation
-      ? `<div style="background:#fff7ed; border:1px solid #fdba74; border-left:3px solid #ea580c; border-radius:4px; padding:5px 8px; margin:5px 0; font-size:10.5px; color:#9a3412;"><strong>[DEGRADACIÓN DE LATENCIA JDBC/API]:</strong> <strong>p95 = ${fmtMsSec(latP95Ms)}</strong> • <strong>p99 = ${fmtMsSec(latP99Ms)}</strong> • <strong>Máx = ${fmtMsSec(latMaxMs)}</strong> (${latTxCnt.toLocaleString()} txs)${worstLatOp ? ` — operación crítica: <code>${escapeHtml(worstLatOp.operation || '')}</code>` : ''}${worstLatNode ? ` en nodo <code>${escapeHtml(worstLatNode.nodeName || '')}</code>` : ''}. Revisar pool JDBC, índices Oracle e hilos Tomcat.</div>`
+      ? `<div style="background:#fff7ed; border:1px solid #fdba74; border-left:3px solid #ea580c; border-radius:4px; padding:5px 8px; margin:5px 0; font-size:10.5px; color:#9a3412;"><strong>[DEGRADACIÓN DE LATENCIA JDBC/API]:</strong> <strong>p95 = ${fmtMsSec(latP95Ms)}</strong> • <strong>p99 = ${fmtMsSec(latP99Ms)}</strong> • <strong>Máx = ${fmtMsSec(latMaxMs)}</strong> (${latTxCnt.toLocaleString()} txs)${worstLatOp ? ` — operación crítica: ${latOpLabelHtml}` : ''}${worstLatNode ? ` en nodo <code>${escapeHtml(worstLatNode.nodeName || '')}</code>` : ''}. Revisar pool JDBC, índices Oracle e hilos Tomcat.${latSpikesNoteHtml}</div>`
       : '';
     const hybridVerdictSplitHtml = isHybrid
       ? `<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:6px 0 8px 0;">
@@ -5629,7 +5683,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Construir Sección 4: Matriz Forense Completa de Errores Críticos (520xxx / 5xxxxx / ORA-JDBC / Tomcat-JVM / AUD-Fail)
     const isCriticalReportItem = (i) => {
       const fails = Number(i.failCount || 0);
-      if (fails === 0 && /^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL)$/i.test(i.code)) {
+      if (fails === 0 && /^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL|OS_SYSTEM|AGENT_LOG|SSH-AUTH)$/i.test(i.code)) {
         return false;
       }
       return (
@@ -5639,9 +5693,25 @@ document.addEventListener('DOMContentLoaded', () => {
         || strictCriticalTomcatRe.test(i.code)
         || critAudCodeRe.test(i.code)
         || /^SSH-FAIL$/i.test(i.code)
-        || (i.level === 'CRITICAL' && !/^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL)$/i.test(i.code))
+        || (i.level === 'CRITICAL' && !/^(?:JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_INFO|TOMCAT_WARN|TOMCAT_LIFECYCLE|TOMCAT_CLIENT_ABORT|TOMCAT_THREAD_POOL|OS_SYSTEM|AGENT_LOG|SSH-AUTH)$/i.test(i.code))
       );
     };
+    const infoWarnOnlyIncidents = sortedIncidents.filter(i => !isCriticalReportItem(i));
+    const compactInfoRowsArr = infoWarnOnlyIncidents.slice(0, 15).map((item, idx) => {
+      const { code, count, bDiag, pctStr, familyBadge, familyColor } = resolveIncidentDisplayMeta(item);
+      const isWarnCode = /^(?:TOMCAT_THREAD_POOL|TOMCAT_WARN|AGENT_LOG|AUD151|AUD155|AUD160|AUD5105|AUD6001)$/i.test(code) || (item.level === 'WARN');
+      const occSubTxt = isWarnCode ? (isEn ? 'alerts (WARN)' : 'alertas (WARN)') : (isEn ? 'nominal events (INFO)' : 'registros nominales (INFO)');
+      const occSubClr = isWarnCode ? '#b45309' : '#15803d';
+      return `<tr style="page-break-inside:avoid; break-inside:avoid; background:${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+        <td style="padding:6px 6px; border:1px solid #cbd5e1; font-family:monospace; font-weight:bold; color:${familyColor}; text-align:center; font-size:10px;">[${escapeHtml(code)}]<div style="font-size:8.5px; color:#64748b; font-weight:600;">${familyBadge}</div></td>
+        <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:10px; color:#0f172a;"><strong>${escapeHtml(bDiag.title || code)}</strong> — <span style="color:#475569;">${escapeHtml(String(bDiag.meaning || '').slice(0, 120))}</span></td>
+        <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:10px; text-align:center; font-family:monospace; font-weight:700; color:${occSubClr};">${count.toLocaleString()} (${pctStr})<div style="font-size:8.5px; font-weight:700;">${occSubTxt}</div></td>
+      </tr>`;
+    });
+    if (infoWarnOnlyIncidents.length > 15) {
+      compactInfoRowsArr.push(`<tr><td colspan="3" style="padding:6px 10px; border:1px solid #cbd5e1; background:#f1f5f9; color:#475569; font-size:9.5px; text-align:center; font-weight:600;">+ ${infoWarnOnlyIncidents.length - 15} código(s) nominal(es) adicional(es) disponibles en CSV / Analizador</td></tr>`);
+    }
+    const compactInfoRowsHtml = compactInfoRowsArr.join('') || `<tr><td colspan="3" style="padding:8px; border:1px solid #cbd5e1; color:#64748b; font-size:10px; text-align:center;">Sin eventos nominales INFO/WARN adicionales fuera de la Matriz Maestra.</td></tr>`;
     const incidents520 = sortedIncidents.filter(isCriticalReportItem).sort((a, b) => (Number(b.failCount || b.count) - Number(a.failCount || a.count))).slice(0, 500);
     const critSectionTotal = count520Total + countOraTotal + countTomcatErrTotal + countAudCritTotal + countOtherCritTotal;
     let rows520Html = '';
@@ -5988,46 +6058,38 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="rpt-sec-520" class="rpt-s-tec">${top520ErrorsSectionHtml}</div>
 
         ${isCompactCloudMigration ? '' : `
-        <!-- Sección 5: Hallazgos & Diagnóstico -->
-        <div id="rpt-sec-hallazgos" class="rpt-s-tec">
-          <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
-            5. ${i18n.sec1Title.replace(/^\d+\.\s*/, '').replace('{count}', sec1DisplayCount)}
+        <!-- Sección 5: Resumen Compacto de Volumetría Operativa (INFO / Nominal y Advertencias — Sin repetir Sección 4) -->
+        <div id="rpt-sec-frecuencia" class="rpt-s-tec" style="margin-top:18px;">
+          <h3 style="color:#0a3d6d; border-left:4px solid #0284c7; padding-left:10px; margin-bottom:8px; font-size:14.5px; page-break-after:avoid;">
+            5. Resumen Compacto de Volumetría Operativa (INFO / Nominal y Advertencias) — [${infoWarnOnlyIncidents.length} códigos]
           </h3>
-          ${section1Content}
-        </div>
-
-        <!-- Sección 6: Análisis de Frecuencia de Errores y Usuarios Afectados -->
-        <div id="rpt-sec-frecuencia" class="rpt-s-tec" style="margin-top:20px;">
-          <h3 style="color:#0a3d6d; border-left:4px solid #0a3d6d; padding-left:10px; margin-bottom:12px; font-size:15px; page-break-after:avoid;">
-            6. ${i18n.sec2Title.replace(/^\d+\.\s*/, '')}
-          </h3>
-          <table class="report-table" style="width:100%; border-collapse:collapse; margin-bottom:25px; font-size:11px; table-layout:fixed; word-wrap:break-word;">
+          <div style="font-size:10px; color:#475569; margin-bottom:8px;">Los fallos críticos ya están consolidados sin repetición en la <strong>Sección 4 (Matriz Maestra)</strong>. Esta tabla resume únicamente tráfico nominal (<code>INFO</code>) y advertencias (<code>WARN</code>).</div>
+          <table class="report-table" style="width:100%; border-collapse:collapse; margin-bottom:18px; font-size:10px; table-layout:fixed; word-wrap:break-word;">
             <thead>
               <tr style="background:#e0f2fe; color:#0a3d6d; text-align:left; page-break-inside:avoid; break-inside:avoid;">
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:20%;">${i18n.thCodeFamily}</th>
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:34%;">Descripción &amp; Usuarios Afectados</th>
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; text-align:center; width:16%;">${i18n.thReoccurrences}</th>
-                <th style="padding:8px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:30%;">${i18n.thDiagRootCause}</th>
+                <th style="padding:6px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:22%; text-align:center;">Código / Familia</th>
+                <th style="padding:6px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; width:58%;">Operación / Descripción Nominal</th>
+                <th style="padding:6px 6px; border:1px solid #cbd5e1; background:#e0f2fe; color:#0a3d6d; text-align:center; width:20%;">Volumetría</th>
               </tr>
             </thead>
             <tbody>
-              ${topCodesHtml}
+              ${compactInfoRowsHtml}
             </tbody>
           </table>
         </div>
         `}
 
-        <!-- Sección 7 (o 5 en Modo Compacto Cloud): Censo Nominal / Anexo Compacto de Usuarios -->
+        <!-- Sección 6 (o 5 en Modo Compacto Cloud): Censo Nominal / Anexo Compacto de Usuarios -->
         <div id="rpt-sec-usuarios" class="rpt-s-usr">${userCensusSectionHtml}</div>
 
-        <!-- Sección 8 (o 6 en Modo Compacto Cloud): Salud de BD / Alcance Infra Local Cloud -->
+        <!-- Sección 7 (o 6 en Modo Compacto Cloud): Salud de BD / Alcance Infra Local Cloud -->
         <div id="rpt-sec-db" class="rpt-s-db">${dbAndPostMortemSectionHtml}</div>
 
-        <!-- Sección 9 (o 7 en Modo Compacto Cloud): Cronología & Mapa de Calor Temporal (omitida si no hay timestamps reales) -->
+        <!-- Sección 8 (o 7 en Modo Compacto Cloud): Cronología & Mapa de Calor Temporal (omitida si no hay timestamps reales) -->
         ${(() => {
-          const hmHtml = generateTimelineHeatmapHtml(targetLogs, isCompactCloudMigration ? '7.' : '9.');
+          const hmHtml = generateTimelineHeatmapHtml(targetLogs, isCompactCloudMigration ? '7.' : '8.');
           const hasHm = Boolean(hmHtml && hmHtml.trim());
-          const telPrefix = hasHm ? '9B.' : (isCompactCloudMigration ? '7.' : '9.');
+          const telPrefix = hasHm ? (isCompactCloudMigration ? '7B.' : '8B.') : (isCompactCloudMigration ? '7.' : '8.');
           const telHtml = buildOperationalTelemetryReportSectionHtml(fmData, telPrefix);
           return `${hasHm ? `<div id="rpt-sec-heatmap" class="rpt-s-tec">${hmHtml}</div>` : ''}${telHtml}`;
         })()}
@@ -6041,7 +6103,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!matched.length) return '';
           return `
             <div id="rpt-sec-notes" class="rpt-s-tec" style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:14px; margin-bottom:20px; font-size:11px; page-break-inside:avoid;">
-              <h3 style="color:#0369a1; margin:0 0 8px 0; font-size:13.5px;">10. Notas Técnicas &amp; Runbooks Internos Aplicables</h3>
+              <h3 style="color:#0369a1; margin:0 0 8px 0; font-size:13.5px;">9. Notas Técnicas &amp; Runbooks Internos Aplicables</h3>
               ${matched.map(n => `<div style="margin-bottom:6px;"><strong>[${escapeHtml(stripReportEmojis(n.category))}] ${escapeHtml(stripReportEmojis(n.title))}</strong> (${escapeHtml((n.tags || []).join(', '))}): ${escapeHtml(stripReportEmojis((n.content || '').slice(0, 260)))}</div>`).join('')}
             </div>`;
         })()}
@@ -6449,14 +6511,27 @@ document.addEventListener('DOMContentLoaded', () => {
     const recLatP99 = Number(recLatSum?.p99Ms || 0);
     const recLatMax = Number(recLatSum?.maxMs || 0);
     if (Number(recLatSum?.txCount || 0) > 0 && (recLatP95 > 1000 || recLatMax > 5000)) {
-      const recWorstOp = [...(Array.isArray(ctxFm?.latencyTelemetry?.byOperation) ? ctxFm.latencyTelemetry.byOperation : [])]
-        .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0];
+      const recOps = Array.isArray(ctxFm?.latencyTelemetry?.byOperation) ? ctxFm.latencyTelemetry.byOperation : [];
+      const recTotalTx = Number(recLatSum?.txCount || 0);
+      const recMinTx = recTotalTx >= 50 ? Math.max(50, Math.floor(recTotalTx * 0.01)) : 1;
+      const recEligible = recOps.filter(op => Number(op?.txCount || 0) >= recMinTx);
+      const recPool = recEligible.length > 0 ? recEligible : recOps;
+      const recWorstOp = ctxFm?.latencyTelemetry?.primaryOperation
+        || ([...recPool].sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0]);
+      const recSpikes = Array.isArray(ctxFm?.latencyTelemetry?.lowVolumeSpikes)
+        ? ctxFm.latencyTelemetry.lowVolumeSpikes
+        : recOps.filter(op => op !== recWorstOp && Number(op?.txCount || 0) < recMinTx && (Number(op?.p95Ms || 0) > 1000 || Number(op?.maxMs || 0) > 5000)).slice(0, 3);
+      const recSpikeNote = recSpikes.length > 0
+        ? (isEn
+          ? ` (Low-volume spikes &lt; ${recMinTx} txs: ${recSpikes.map(s => `<code>${escapeHtml(s.operation || '')}</code> ${Number(s.txCount || 0)} txs`).join(', ')})`
+          : ` (Picos puntuales &lt; ${recMinTx} txs: ${recSpikes.map(s => `<code>${escapeHtml(s.operation || '')}</code> ${Number(s.txCount || 0)} txs`).join(', ')})`)
+        : '';
       const recWorstNode = [...(Array.isArray(ctxFm?.latencyTelemetry?.byNode) ? ctxFm.latencyTelemetry.byNode : [])]
         .sort((a, b) => (Number(b.p95Ms || 0) - Number(a.p95Ms || 0)) || (Number(b.maxMs || 0) - Number(a.maxMs || 0)))[0];
       if (isEn) {
-        items.push(`<li><strong>Transactional Latency Degradation (JDBC/API SLA Breach):</strong> Recorded <strong>p95 = ${recLatP95.toLocaleString()} ms</strong>, <strong>p99 = ${recLatP99.toLocaleString()} ms</strong> and <strong>Max = ${recLatMax.toLocaleString()} ms</strong>${recWorstOp ? ` on <code>${escapeHtml(recWorstOp.operation || '')}</code>` : ''}${recWorstNode ? ` (node <code>${escapeHtml(recWorstNode.nodeName || '')}</code>)` : ''}. Audit JDBC connection pool sizing, Oracle indexes/execution plans, and Tomcat worker threads.</li>`);
+        items.push(`<li><strong>Transactional Latency Degradation (JDBC/API SLA Breach):</strong> Recorded <strong>p95 = ${recLatP95.toLocaleString()} ms</strong>, <strong>p99 = ${recLatP99.toLocaleString()} ms</strong> and <strong>Max = ${recLatMax.toLocaleString()} ms</strong>${recWorstOp ? ` on <code>${escapeHtml(recWorstOp.operation || '')}</code> (${Number(recWorstOp.txCount || 0).toLocaleString()} txs)` : ''}${recWorstNode ? ` (node <code>${escapeHtml(recWorstNode.nodeName || '')}</code>)` : ''}${recSpikeNote}. Audit JDBC connection pool sizing, Oracle indexes/execution plans, and Tomcat worker threads.</li>`);
       } else {
-        items.push(`<li><strong>Degradación de Latencia Transaccional JDBC/API (Incumplimiento SLA):</strong> Se registró <strong>p95 = ${recLatP95.toLocaleString()} ms</strong>, <strong>p99 = ${recLatP99.toLocaleString()} ms</strong> y <strong>Máx = ${recLatMax.toLocaleString()} ms</strong>${recWorstOp ? ` en <code>${escapeHtml(recWorstOp.operation || '')}</code>` : ''}${recWorstNode ? ` (nodo <code>${escapeHtml(recWorstNode.nodeName || '')}</code>)` : ''}. Se recomienda auditar pool JDBC, índices/planes de ejecución en Oracle e hilos Tomcat para reducir los picos por debajo de 1,000 ms (p95).</li>`);
+        items.push(`<li><strong>Degradación de Latencia Transaccional JDBC/API (Incumplimiento SLA):</strong> Se registró <strong>p95 = ${recLatP95.toLocaleString()} ms</strong>, <strong>p99 = ${recLatP99.toLocaleString()} ms</strong> y <strong>Máx = ${recLatMax.toLocaleString()} ms</strong>${recWorstOp ? ` en <code>${escapeHtml(recWorstOp.operation || '')}</code> (${Number(recWorstOp.txCount || 0).toLocaleString()} txs)` : ''}${recWorstNode ? ` (nodo <code>${escapeHtml(recWorstNode.nodeName || '')}</code>)` : ''}${recSpikeNote}. Se recomienda auditar pool JDBC, índices/planes de ejecución en Oracle e hilos Tomcat para reducir los picos por debajo de 1,000 ms (p95).</li>`);
       }
     }
     const unp5205003 = ctxFm?.channelTelemetry?.unprefixed5205003 || null;

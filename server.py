@@ -47,7 +47,7 @@ os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 SERVER_CODE_VERSION = 'v3.19.0'
-STATS_SCHEMA_VERSION = 'v3.19.0-b638'
+STATS_SCHEMA_VERSION = 'v3.19.0-b640'
 
 _ENV_ONPREM_TYPE_RE = re.compile(
     r'^(?:5(?:2\d{4,5}|[013-9]\d{5})|AUD\d{2,5}|ORA-\d+|JDBC|JdbcCardRepository|JdbcRepository|PoolConnector|TOMCAT_|JVM_|RBAuthentication|AuthenticationManagement|UserCardRepository|HAConnectionFactory|AdminContext|SSH-)',
@@ -1301,7 +1301,11 @@ INVALID_USER_STOPWORDS = {
     'heap', 'metaspace', 'permgen', 'oom', 'stdout', 'stderr', 'localhost', 'webapps',
     'bootstrap', 'classloader', 'webappclassloader', 'jndi', 'datasource', 'driver',
     'hikari', 'dbcp', 'postgres', 'postgresql', 'sqlserver', 'mysql', 'charset',
-    'utf-8', 'iso-8859-1', 'tomcat8', 'tomcat9'
+    'utf-8', 'iso-8859-1', 'tomcat8', 'tomcat9',
+    'cn', 'ou', 'dc', 'dn', 'uid', 'gid', 'pid', 'tid', 'rhost', 'lhost', 'tty', 'pts',
+    'slice', 'scope', 'unit', 'list', 'pam', 'pam_unix', 'systemd', 'su', 'sudo', 'sshd',
+    'cron', 'crond', 'nobody', 'systemd-journal', 'dbus', 'polkitd', 'chrony', 'instana',
+    'karaf', 'agent', 'journal', 'journald'
 }
 
 def is_valid_user_candidate(cand):
@@ -1546,7 +1550,34 @@ def extract_entrust_numeric_code(text):
     return None
 
 
-def classify_tomcat_java_event(text, base_level='INFO', has_stack=False):
+_HOST_SSH_CODES_SET = {'SSH-FAIL', 'SSH-AUTH', 'OS_SYSTEM', 'AGENT_LOG'}
+_TOMCAT_FILE_RE = re.compile(r'catalina|tomcat|localhost\.\d{4}|host-manager|manager\.\d{4}', re.I)
+_OS_JOURNAL_FILE_RE = re.compile(r'journalctl|syslog|messages|secure|auth\.log|dmesg|cron|daemon\.log|kern\.log', re.I)
+_HOST_AGENT_RE = re.compile(r'\b(?:instana|karaf|zabbix|dynatrace|splunk|filebeat|fluentd|logstash|otel|opentelemetry)\b', re.I)
+_SSH_FAIL_RE = re.compile(r'(?:failed password|invalid user|authentication failure|connection closed by authenticating user|sshd.*failed)', re.I)
+_SSH_OK_RE = re.compile(r'(?:accepted publickey|accepted password|sshd.*session opened)', re.I)
+
+
+def _is_tomcat_source_file(fname):
+    if not fname:
+        return True
+    return bool(_TOMCAT_FILE_RE.search(os.path.basename(str(fname))))
+
+
+def _is_os_journal_file(fname):
+    if not fname:
+        return False
+    return bool(_OS_JOURNAL_FILE_RE.search(os.path.basename(str(fname))))
+
+
+def _classify_user_scope(codes_dict):
+    keys = [str(k or '').strip().upper() for k in (codes_dict or {}).keys() if str(k or '').strip()]
+    if keys and all(k in _HOST_SSH_CODES_SET for k in keys):
+        return 'HOST_SSH'
+    return 'ENTRUST'
+
+
+def classify_tomcat_java_event(text, base_level='INFO', has_stack=False, allow_tomcat=True, is_os_journal=False):
     txt = text or ''
     low = txt.lower()
     base_u = (base_level or 'INFO').upper()
@@ -1554,6 +1585,35 @@ def classify_tomcat_java_event(text, base_level='INFO', has_stack=False):
         base_u = 'SEVERE'
     elif base_u == 'ADVERTENCIA':
         base_u = 'WARNING'
+
+    if is_os_journal or not allow_tomcat:
+        if _SSH_FAIL_RE.search(txt):
+            return ('SSH-FAIL', 'FAIL', None)
+        if _SSH_OK_RE.search(txt):
+            return ('SSH-AUTH', 'SUCCESS', None)
+        is_err_lvl = base_u in ('SEVERE', 'FATAL', 'ERROR', 'CRITICAL')
+        if not is_os_journal:
+            c_ent_nt = extract_entrust_numeric_code(txt)
+            if c_ent_nt:
+                return (c_ent_nt, 'FAIL', None)
+            aud_nt = _AUD_CODE_RE.search(txt)
+            if aud_nt:
+                aud_code = aud_nt.group(1).upper()
+                if aud_code in _AUD_FAIL_SET or is_err_lvl:
+                    out = 'FAIL'
+                elif aud_code in _AUD_WARN_SET or base_u in ('WARNING', 'WARN'):
+                    out = 'WARN'
+                else:
+                    out = 'SUCCESS'
+                return (aud_code, out, None)
+            ora_nt = _ORA_CODE_RE.search(txt)
+            if ora_nt:
+                return (ora_nt.group(1).upper(), 'FAIL', 'database')
+        if _HOST_AGENT_RE.search(txt) or has_stack or re.search(r'\b[a-z][a-z0-9_.]*\.[A-Z][A-Za-z0-9_]*(?:Exception|Error|Throwable)\b', txt) or 'caused by:' in low:
+            return ('AGENT_LOG', 'WARN' if (is_err_lvl or has_stack) else 'SUCCESS', None)
+        if is_err_lvl and not re.search(r'\bsu\[\d+\]:|\bpam_unix\(su:session\)', txt, re.I):
+            return ('OS_SYSTEM', 'WARN', None)
+        return ('OS_SYSTEM', 'SUCCESS', None)
 
     c_ent = extract_entrust_numeric_code(txt)
     if c_ent:
@@ -1792,9 +1852,12 @@ def _weighted_percentiles_from_buckets(bucket_rows):
     }
 
 
-def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
+def parse_line_meta_for_db(line, line_num, last_seen_ts='', source_filename=''):
     if not line:
         return None, {}
+
+    is_os_journal = _is_os_journal_file(source_filename)
+    allow_tomcat = _is_tomcat_source_file(source_filename) and not is_os_journal
 
     meta = {
         'has_explicit_ts': False,
@@ -1807,6 +1870,37 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
         'canal_trafico': 'SISTEMA_INTERNO',
         'timestamp_ms': 0,
     }
+
+    # 0. Dedicated OS / journalctl / syslog branch (never classify as TOMCAT_* or pollute Entrust user census)
+    if is_os_journal:
+        ts_j, rest_j, _fmt_j = parse_tomcat_timestamp(line)
+        event_time = ts_j or last_seen_ts or ''
+        if ts_j:
+            meta['has_explicit_ts'] = True
+        meta['timestamp_ms'] = _parse_ts_ms(line) or _parse_ts_ms(event_time)
+        low_j = line.lower()
+        lvl_m = re.search(r'\b(CRIT|CRITICAL|FATAL|SEVERE|ERROR|ERR|WARN|WARNING)\b', line, re.I)
+        base_lvl = lvl_m.group(1).upper() if lvl_m else 'INFO'
+        if base_lvl == 'ERR':
+            base_lvl = 'ERROR'
+        meta['base_level'] = base_lvl
+        event_type, outcome, _ip_ov = classify_tomcat_java_event(
+            line, base_lvl, has_stack=is_java_stack_continuation(line), allow_tomcat=False, is_os_journal=True
+        )
+        if event_type in ('SSH-FAIL', 'SSH-AUTH'):
+            m_ssh_u = (
+                re.search(r'\binvalid\s+user\s+([A-Za-z0-9_.-]+)', line, re.I)
+                or re.search(r'\bfor\s+user\s+([A-Za-z0-9_.-]+)', line, re.I)
+                or re.search(r'\bfor\s+(?!invalid\b|user\b)([A-Za-z0-9_.-]+)', line, re.I)
+                or re.search(r'\buser=([A-Za-z0-9_.-]+)', line, re.I)
+            )
+            cand_u = m_ssh_u.group(1).strip() if m_ssh_u else ''
+            user = cand_u if (cand_u and cand_u.lower() not in ('invalid', 'from', 'root') and is_valid_user_candidate(cand_u)) else ('root' if cand_u.lower() == 'root' else 'system')
+        else:
+            user = 'system'
+        ip = extract_non_version_ip(line)
+        meta['locked_code'] = event_type in ('SSH-FAIL', 'SSH-AUTH', 'OS_SYSTEM', 'AGENT_LOG')
+        return (line_num, event_time, user, event_type, outcome, (rest_j or line)[:600], ip, line[:1200]), meta
 
     # 1. Check IDaaS Cloud Migration Tool format: [ERROR] IdentityGuard migration: ... / Import IdentityGuard migration file ...
     low_mig = line.lower()
@@ -1910,12 +2004,12 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
     if ts:
         meta['has_explicit_ts'] = True
         meta['timestamp_ms'] = _parse_ts_ms(line) or _parse_ts_ms(ts)
-        if fmt == 'syslog' and (rest.startswith('[') or '[520' in rest or 'AUD' in rest or bool(extract_entrust_numeric_code(rest))):
-            meta['is_tomcat'] = True
+        if fmt == 'syslog' and (rest.startswith('[') or bool(extract_entrust_numeric_code(rest)) or bool(_AUD_CODE_RE.search(rest))):
+            meta['is_tomcat'] = allow_tomcat
             lvl_m = re.search(r'\[(ERROR|FATAL|SEVERE|CRIT|CRITICAL|WARN|WARNING|INFO|DEBUG)\s*\]', rest, re.I)
-            base_level = lvl_m.group(1).upper() if lvl_m else ('ERROR' if 'FAILED' in rest or '[520' in rest or extract_entrust_numeric_code(rest) else 'INFO')
+            base_level = lvl_m.group(1).upper() if lvl_m else ('ERROR' if 'FAILED' in rest or bool(extract_entrust_numeric_code(rest)) else 'INFO')
             meta['base_level'] = base_level
-            event_type, outcome, ip_ov = classify_tomcat_java_event(line, base_level)
+            event_type, outcome, ip_ov = classify_tomcat_java_event(line, base_level, allow_tomcat=allow_tomcat, is_os_journal=is_os_journal)
             meta['locked_code'] = is_entrust_numeric_code(event_type) or event_type.startswith('AUD') or event_type.startswith('ORA-')
             msg = rest[:600]
             user = 'system' if is_tomcat_startup_banner(line) else extract_valid_user(line, msg)
@@ -1966,9 +2060,9 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
                         base_level = m_lvl2.group(1).upper()
 
             meta['base_level'] = base_level
-            event_type, outcome, ip_ov = classify_tomcat_java_event(line, base_level)
-            meta['locked_code'] = is_entrust_numeric_code(event_type) or event_type.startswith('AUD') or event_type.startswith('ORA-')
-            user = 'system' if is_tomcat_startup_banner(line) else extract_valid_user(line, msg)
+            event_type, outcome, ip_ov = classify_tomcat_java_event(line, base_level, allow_tomcat=allow_tomcat, is_os_journal=is_os_journal)
+            meta['locked_code'] = is_entrust_numeric_code(event_type) or event_type.startswith('AUD') or event_type.startswith('ORA-') or event_type in ('OS_SYSTEM', 'AGENT_LOG')
+            user = 'system' if (is_tomcat_startup_banner(line) or event_type in ('OS_SYSTEM', 'AGENT_LOG')) else extract_valid_user(line, msg)
             ip = ip_ov or extract_non_version_ip(msg)
             t_id, t_port, t_ch = _extract_thread_port_channel(thread_raw, line_text=line, user=user)
             meta['thread_id'] = t_id
@@ -1979,9 +2073,9 @@ def parse_line_meta_for_db(line, line_num, last_seen_ts=''):
     # 3. Orphan Java / Oracle exception or stack trace line (no timestamp in line)
     if is_java_stack_continuation(line) or re.search(r'\b(ORA-\d{4,5}|SQLException|OutOfMemoryError|SSLHandshakeException|Exception|Error)\b', line):
         base_lvl = 'INFO' if re.search(r'(?:ClientAbortException|Broken pipe|Connection reset by peer)', line, re.I) else 'ERROR'
-        event_type, outcome, ip_ov = classify_tomcat_java_event(line, base_lvl, has_stack=True)
-        meta['locked_code'] = is_entrust_numeric_code(event_type) or event_type.startswith('AUD') or event_type.startswith('ORA-')
-        user = 'system' if is_tomcat_startup_banner(line) else extract_valid_user(line)
+        event_type, outcome, ip_ov = classify_tomcat_java_event(line, base_lvl, has_stack=True, allow_tomcat=allow_tomcat, is_os_journal=is_os_journal)
+        meta['locked_code'] = is_entrust_numeric_code(event_type) or event_type.startswith('AUD') or event_type.startswith('ORA-') or event_type in ('OS_SYSTEM', 'AGENT_LOG')
+        user = 'system' if (is_tomcat_startup_banner(line) or event_type in ('OS_SYSTEM', 'AGENT_LOG')) else extract_valid_user(line)
         ip = ip_ov or extract_non_version_ip(line)
         meta['timestamp_ms'] = _parse_ts_ms(last_seen_ts)
         return (line_num, last_seen_ts or '', user, event_type, outcome, line.strip()[:600], ip, line[:1200]), meta
@@ -2250,6 +2344,7 @@ def aggregate_sqlite_users(cur, q_filter='', outcome_filter='all', line_ranges=N
         )
         u_entry['isLocked'] = locked_now
         u_entry['hadHistoricalLock'] = recovered_prev
+        u_entry['userScope'] = _classify_user_scope(u_entry['codes'])
 
     result = list(users_map.values())
     if flt == 'errors':
@@ -3106,6 +3201,8 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
             clean_tag = (server_tag or '').strip() or 'Servidor Core SQLite'
             clean_tag_plain = re.sub(r'^[^\w\.\-]+', '', clean_tag).strip() or clean_tag
             latency_tracker = _LatencyTracker(clean_tag_plain)
+            is_os_journal_file = _is_os_journal_file(actual_display_name)
+            allow_tomcat_file = _is_tomcat_source_file(actual_display_name) and not is_os_journal_file
 
             def flush_pending():
                 nonlocal batch, file_lines, file_errors, file_warnings, pending, file_min_ts, file_max_ts
@@ -3122,7 +3219,8 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 if pending['stack_frames'] > 0 or pending['causes']:
                     combined_txt = msg_out + ' ' + ' '.join(pending['causes'])
                     new_etype, new_out, new_ip = classify_tomcat_java_event(
-                        combined_txt, pending['base_level'], has_stack=True
+                        combined_txt, pending['base_level'], has_stack=True,
+                        allow_tomcat=allow_tomcat_file, is_os_journal=is_os_journal_file
                     )
                     ora_cause = _ORA_CODE_RE.search(' '.join(pending['causes']))
                     ent_cause = extract_entrust_numeric_code(' '.join(pending['causes']))
@@ -3356,7 +3454,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 flush_pending()
 
                 line_num += 1
-                parsed, meta = parse_line_meta_for_db(line_str, line_num, last_seen_ts=last_seen_ts)
+                parsed, meta = parse_line_meta_for_db(line_str, line_num, last_seen_ts=last_seen_ts, source_filename=actual_display_name)
                 if parsed:
                     if meta.get('has_explicit_ts') and parsed[1]:
                         last_seen_ts = parsed[1]
@@ -3493,7 +3591,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 }
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13', 'forensic_matrix_v14')")
             conn.commit()
             conn.close()
             conn = None
@@ -3520,7 +3618,7 @@ def index_file_in_background(file_path, client_name='Entrust Client', append_mod
                 try:
                     cur = conn.cursor()
                     cur.execute('DELETE FROM logs WHERE line_num >= ?', (file_start_line,))
-                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
+                    cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13', 'forensic_matrix_v14')")
                     conn.commit()
                 except Exception as rb_err:
                     print(f"Error en rollback parcial de {actual_display_name}: {rb_err}")
@@ -3805,6 +3903,25 @@ def _compute_latency_telemetry(cur, loaded_files):
         by_op.append(st)
     by_op.sort(key=lambda x: (x['txCount'], x['p95Ms']), reverse=True)
 
+    total_tx = int(summary.get('txCount') or 0)
+    min_tx_threshold = max(50, int(total_tx * 0.01)) if total_tx >= 50 else 1
+    eligible_ops = [op for op in by_op if int(op.get('txCount') or 0) >= min_tx_threshold]
+    pool_for_primary = eligible_ops if eligible_ops else by_op
+    primary_op = max(
+        pool_for_primary,
+        key=lambda op: (int(op.get('p95Ms') or 0), int(op.get('maxMs') or 0), int(op.get('txCount') or 0)),
+    ) if pool_for_primary else None
+    low_vol_spikes = sorted(
+        [
+            op for op in by_op
+            if op is not primary_op
+            and int(op.get('txCount') or 0) < min_tx_threshold
+            and (int(op.get('p95Ms') or 0) > 1000 or int(op.get('maxMs') or 0) > 5000)
+        ],
+        key=lambda op: (int(op.get('p95Ms') or 0), int(op.get('maxMs') or 0)),
+        reverse=True,
+    )[:5]
+
     hourly = []
     all_hours = sorted(set(by_hour_b.keys()) | set(pool_by_hour.keys()))
     for hb in all_hours[:500]:
@@ -3818,6 +3935,9 @@ def _compute_latency_telemetry(cur, loaded_files):
         'byNode': by_node,
         'byOperation': by_op,
         'hourlyLatency': hourly,
+        'minVolumeThreshold': min_tx_threshold,
+        'primaryOperation': primary_op,
+        'lowVolumeSpikes': low_vol_spikes,
     }
 
 
@@ -5654,7 +5774,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                                 cur.execute(
                                     "DELETE FROM server_stats WHERE key IN "
-                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')"
+                                    "('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13', 'forensic_matrix_v14')"
                                 )
                                 conn.commit()
                             else:
@@ -5882,7 +6002,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             client_display = stats_cached.get('client') or client_param or 'Entrust Client'
             stats_obj = recompute_sqlite_stats_obj(cur, db, client_display, remaining)
             cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('stats_json', json.dumps(stats_obj, ensure_ascii=False)))
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13', 'forensic_matrix_v14')")
             conn.commit()
             conn.close()
 
@@ -6545,7 +6665,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'INSERT OR REPLACE INTO catalogo_canales (account_key, channel_name, segment, match_type, notes) VALUES (?,?,?,?,?)',
                     (acct_key, ch_name, segment, m_type, notes),
                 )
-            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13')")
+            cur.execute("DELETE FROM server_stats WHERE key IN ('forensic_matrix_v2', 'forensic_matrix_v3', 'forensic_matrix_v4', 'forensic_matrix_v5', 'forensic_matrix_v6', 'forensic_matrix_v7', 'forensic_matrix_v8', 'forensic_matrix_v9', 'forensic_matrix_v10', 'forensic_matrix_v11', 'forensic_matrix_v12', 'forensic_matrix_v13', 'forensic_matrix_v14')")
             conn.commit()
             cur.execute('SELECT account_key, channel_name, segment, match_type, notes FROM catalogo_canales ORDER BY match_type ASC, account_key ASC')
             rows = [
@@ -6592,7 +6712,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             cur.execute('CREATE TABLE IF NOT EXISTS server_stats (key TEXT PRIMARY KEY, value TEXT)')
             if not refresh:
-                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v13'")
+                cur.execute("SELECT value FROM server_stats WHERE key='forensic_matrix_v14'")
                 cached_row = cur.fetchone()
                 if cached_row and cached_row[0]:
                     cached_payload = json.loads(cached_row[0])
@@ -6948,8 +7068,10 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
                         'success': u['success']
                     })
 
+                u_scope = _classify_user_scope(u['codes'])
                 users_list_out.append({
                     'user': uname,
+                    'userScope': u_scope,
                     'total': u['total'],
                     'errors': u['errors'],
                     'success': u['success'],
@@ -7458,7 +7580,7 @@ class DiagnosticRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
 
             try:
-                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v13', json.dumps(result_payload, ensure_ascii=False)))
+                cur.execute('INSERT OR REPLACE INTO server_stats VALUES (?, ?)', ('forensic_matrix_v14', json.dumps(result_payload, ensure_ascii=False)))
                 conn.commit()
             except Exception:
                 pass

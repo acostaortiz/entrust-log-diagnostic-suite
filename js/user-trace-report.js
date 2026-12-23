@@ -305,7 +305,11 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
         'api', 'soap', 'rest', 'xml', 'json', 'csv', 'data', 'value', 'values', 'key', 'keys',
         'code', 'codes', 'result', 'results', 'reason', 'details', 'detail', 'description',
         'successfully', 'unsuccessfully', 'catalina', 'tomcat', 'jvm', 'servlet', 'valve',
-        'entry', 'entries', 'file', 'import', 'contains', 'processed', 'unprocessed', 'maps'
+        'entry', 'entries', 'file', 'import', 'contains', 'processed', 'unprocessed', 'maps',
+        'cn', 'ou', 'dc', 'dn', 'uid', 'gid', 'pid', 'tid', 'rhost', 'lhost', 'tty', 'pts',
+        'slice', 'scope', 'unit', 'list', 'pam', 'pam_unix', 'systemd', 'su', 'sudo', 'sshd',
+        'cron', 'crond', 'nobody', 'systemd-journal', 'dbus', 'polkitd', 'chrony', 'instana',
+        'karaf', 'agent', 'journal', 'journald'
       ]);
       if (stopWords.has(low)) return false;
       if (/^[-.=/\\:;,]/.test(clean)) return false;
@@ -548,6 +552,7 @@ if (typeof window !== 'undefined' && !window.escapeHtml) {
           const existingSamples = stats[su.user]?.sampleLogs || [];
           stats[su.user] = {
             username: su.user,
+            userScope: su.userScope || '',
             totalEvents: su.total || 0,
             errors: su.errors || 0,
             criticals: su.errors || 0,

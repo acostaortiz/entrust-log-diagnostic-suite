@@ -1,14 +1,15 @@
 {
   "appName": "IT SERVICIOS — Suite de Diagnóstico Entrust IdentityGuard OnPremise",
   "version": "v3.19.0",
-  "build": 639,
+  "build": 640,
   "releaseChannel": "Enterprise LTS (Bilingüe / ISO 27001 & SUDEBAN)",
   "gitCommit": "ENTERPRISE-GOVERNANCE-3190",
   "gitBranch": "main",
-  "buildDate": "2026-12-23 16:20",
+  "buildDate": "2026-12-23 17:00",
   "engineer": "Tomás Acosta",
   "organization": "IT Servicios de Venezuela, S.A.",
   "features": [
+    "Blindaje On-Premise & Compactación PDF (Build 640): Reglas TOMCAT_*/JVM_* restringidas estrictamente a archivos catalina*/tomcat* (journalctl/syslog -> OS_SYSTEM / AGENT_LOG / SSH-FAIL sin falsos positivos), Separación de Cuentas Linux/SSH (nessus/gestvul/testgob) y Tokens (CN/rhost/Slice/list) del Censo Entrust con Bloque 6B Seguridad de Host, Ponderación por Volumen en Latencia Crítica (txs>=50 o >=1% + Picos puntuales secundarios) y Compactación PDF On-Premise eliminando triple repetición en Secciones 4/5/6",
     "Pulido Cosmético Final PDF (Build 639): Concordancia exacta singular/plural en portada ('1 archivo analizado' / '62 EN 1 ARCHIVO'), eliminación de build duplicado en Recomendaciones ('Release 5.48' sin '(5.48)') y consistencia de Tenant / Host real en Anexo 5",
     "Pulido P3 UX/UI C-Level (Build 638): Badge de Entorno Activo en Cabecera (On-Premise / IDaaS Cloud / Híbrido) + Aviso Modal Pre-PDF para Fuentes Mezcladas, Subtítulo Dinámico con Host Dominante en KPI Salud Clúster, Selector Explícito de Carga (Reemplazar sesión vs Acumular), Gráfica de Tendencia Adaptativa (5 min cuando <=6h y Barras Agrupadas cuando <=3 buckets), Detección SQLite 3 Modos y Reglas @media print thead/tr",
     "Arquitectura C-Level 4 Frentes (Build 637): Aislamiento SQLite por Corrida (_run_YYYYMMDD_HHMMSS) + Slug Cloud/OnPrem Separado, Clasificador Estricto 3 Modos (SOLO_CLOUD / SOLO_ONPREM / HIBRIDO con Veredicto y Matriz 4A/4B divididos), Telemetría de Latencia Conectada al Veredicto/Roadmap (p95>1000ms o Max>5000ms), Filtro Anti-Falsos Usuarios schema.tabla.columna (bmentrust_prd.*), Corrección 5203020 OTP Expirada + Enlaces de Doc por Familia, Tope Top 25 en PDF + 06_Censo_Completo_100pct.csv en Paquete .ZIP, Numeración Continua Sin Saltos, Singular/Plural, Sin Doble Corchete en Ráfaga y Omisión de Heatmap Sin Timestamps",
